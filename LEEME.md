@@ -24,7 +24,7 @@ Un mensaje cuenta como suyo solo si Claude Code lo marca así en la transcripci�
 `delicado.mjs` escribe la pregunta a partir de la acción real: qué se borra, a quién se escribe o qué se publica. Una acción delicada va sola en su comando. Si no puede explicarse, se rechaza.
 
 ## Vigilante y cuota
-`vigilante.mjs` corre cada 2 minutos como tarea de Windows, sin IA y sin ventana. Si la conversación de una misión se cerró, la abre otra vez; al tercer intento sin avance la bloquea. Nunca reanuda una misión cancelada ni una pausa de Lior. No toca las conversaciones que abrió la app de Claude. Lee la cuota con `/usage`, que no gasta. Al 94 % la misión hace su último guardado, se pausa y continúa sola tras el reinicio. Registro: `Misiones/vigilante.log`.
+`vigilante.mjs` corre cada minuto como tarea de Windows, sin IA y sin ventana. Si la conversación de una misión se cerró, vuelve al mismo hilo en la app, o a una ventana aparte si no se puede, y le escribe un mensaje automático para que siga; al tercer intento sin avance la bloquea. Nunca reanuda una misión cancelada ni una pausa de Lior. No toca las conversaciones que abrió la app de Claude. Lee la cuota con `/usage`, que no gasta. Al 94 % la misión hace su último guardado, se pausa y continúa sola tras el reinicio. Registro: `Misiones/vigilante.log`.
 
 Lo que llega tras más de 30 minutos sin conexión se confirma antes de hacerse. Cancelar o detener se obedece enseguida.
 

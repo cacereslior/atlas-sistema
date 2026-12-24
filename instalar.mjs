@@ -23,16 +23,16 @@ fs.mkdirSync(path.dirname(dest), { recursive: true });
 fs.writeFileSync(dest + '.tmp', JSON.stringify({ ...viejo, permissions, hooks }, null, 2) + '\n'); fs.renameSync(dest + '.tmp', dest);
 console.log('Instalado en', dest);
 
-// --vigilante: tarea de Windows del propio usuario, sin permisos de administrador, cada 2 minutos y sin ventana
+// --vigilante: tarea de Windows del propio usuario, sin permisos de administrador, cada minuto y sin ventana
 if (process.argv.includes('--vigilante')) {
   const q = (t) => `'${t.replace(/'/g, "''")}'`;
   const ps = `$ErrorActionPreference='Stop'
 $a = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ${q(`//B //Nologo "${path.join(sis, 'vigilar.vbs')}"`)}
 `
-    + '$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)\n'
+    + '$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)\n'
     + '$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)\n'
     + '$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Limited\n'
-    + "Register-ScheduledTask -TaskName 'ATLAS Vigilante' -Action $a -Trigger $t -Settings $s -Principal $p -Description 'Revisa ATLAS cada 2 minutos y lo abre si se cerro' -Force | Out-Null";
+    + "Register-ScheduledTask -TaskName 'ATLAS Vigilante' -Action $a -Trigger $t -Settings $s -Principal $p -Description 'Revisa ATLAS cada minuto y lo abre si se cerro' -Force | Out-Null";
   const r = spawnSync('powershell.exe', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true });
   console.log(r.status === 0 ? 'Tarea "ATLAS Vigilante" creada. Empieza solo anotando; se cambia con: atlas.mjs vigilante activar' : `No se creó la tarea: ${r.stderr}`);
   process.exitCode = r.status === 0 ? 0 : 1;

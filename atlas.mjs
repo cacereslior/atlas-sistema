@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
-import { vigilar, abrirApp, abrirVentana, escribirA } from './vigilante.mjs';
+import { vigilar, abrirApp, abrirHilo, abrirVentana, escribirA } from './vigilante.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -629,7 +629,7 @@ const ORDENES = {
   // --ensayo <archivo>: usa conversaciones y cuota de mentira y anota qué abriría, para las pruebas
   async vigilar(op) {
     const e = op.ensayo && leerJson(op.ensayo);
-    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id, t) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id, mensaje: t }] }) : abrirVentana(path.dirname(PROGRAMA), id, t)) });
+    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, encendida: e.encendida ?? 9e6, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrirHilo: (h) => (e ? escribirJson(op.ensayo, { ...e, hilo: h }) : abrirHilo(h)), abrir: (id) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id }] }) : abrirVentana(path.dirname(PROGRAMA), id)) });
   },
   vigilante(op) {
     const f = path.join(MISIONES, 'vigilante.json'), que = op._[0] || 'estado', v = leerJson(f) || { modo: 'registro' };
@@ -795,7 +795,7 @@ const HOOKS = {
     const id = activa.id;
     const negar = (r) => { senal(id, { t: 'ATLAS_NEGO', id: e.tool_use_id }); return decidir('deny', r); };
     if (activa.debe_avisar) { // tras un cierre o un reinicio, Lior se entera antes de que siga el trabajo
-      if (e.tool_name === 'PushNotification' || !['trabajando', 'disenando'].includes(activa.estado)) modificar(id, (m) => { m.debe_avisar = false; guardar(m, 'aviso_de_retomo'); });
+      if (e.tool_name === 'PushNotification' || !['trabajando', 'disenando'].includes(activa.estado)) modificar(id, (m) => { m.debe_avisar = false; m.por_despertar = false; guardar(m, 'aviso_de_retomo'); });
       else if (!COMUNICAR.test(e.tool_name) && !LECTURA.has(e.tool_name) && e.tool_name !== 'ToolSearch' && orden !== 'estado') return negar('Primero avisa a Lior, con PushNotification y en una frase, que retomas el trabajo. Si no la ves, cárgala con ToolSearch "select:PushNotification".');
     }
     senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name, que: breve(e) });
@@ -920,6 +920,7 @@ function quieta(m, s, t = Date.now()) {
   let senal = 0; try { senal = fs.statSync(senalesDe(m.id)).mtimeMs; } catch {}
   const desde = Math.max(s.statusUpdatedAt || 0, s.startedAt || 0, senal);
   const fondo = leerSesion(s.sessionId).fondo; // un comando en segundo plano que empezó en este mismo proceso sigue corriendo
+  if ((s.startedAt || 0) > senal) return t - desde > 15e3; // proceso nuevo que no ha hecho nada: acaba de volver
   return t - desde > (fondo > (s.startedAt || 0) ? 20 : 1.25) * 60e3;
 }
 function contarHechos(id) {
