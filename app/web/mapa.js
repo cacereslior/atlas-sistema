@@ -48,7 +48,7 @@ innerWidth<=640&&L.length>0&&h('p','de-paso',`Paso ${ultimoT()?.fin?L.length+2:(
 // ---------- conexiones ----------
 let abiertaC=null;
 let modoC=null,comps=null;const anadir=(m='conex')=>{modoC=m;pintaCon();if(m==='comp'||!comps)api('complementos').then((l)=>{comps=l;pintaCon()}).catch((e)=>avisar(e.message))};$('con-mas').onclick=()=>anadir();$('con-atras').onclick=()=>{modoC=null;pintaCon()};for(const b of $('con-cual').children)b.onclick=()=>anadir(b.dataset.q);
-const unir=(id)=>api('conectar',{cual:id});
+const unir=async(id)=>api('conectar',{cual:id,...await firmar('conectar',{cual:id})});
 function tarjetaC([id,nom,,puede]){const c=conex(id),ok=['lista','gmail','instalado'].includes(c.estado),e=c.estado,red=(i,t,f)=>{const b=boton('',f,'redon');b.append(ico(i));b.setAttribute('aria-label',t);b.title=t;return b};
 const x=h('div','tc'+(e==='espera'?' ancha':''),figura(id),h('div','tt',h('b','',nom),h('p',e==='lista'||e==='gmail'?'bien':e==='espera'?'ojo':e==='fallo'?'mal':'',e==='sin'?puede:e==='espera'?'Esperando que confirmes en el navegador':EST[e][0]),e==='espera'&&h('p','','Termina en Chrome. Si lo cerraste, ábrelo otra vez.'),e==='fallo'&&h('p','','No cambió nada en tu cuenta.'),!ok&&!c.anadir&&h('p','',vivo.ensayo&&!c.ayuda?'Cuando apruebes la aplicación':c.ayuda||'')),ok?ico('bien'):e==='espera'?h('span','gira'):c.anadir&&e==='sin'?red('mas','Conectar '+nom,()=>unir(id)):e==='fallo'?ico('x'):null);
 const a=e==='espera'&&c.anadir?boton('Abrir Chrome otra vez',()=>unir(id),'ancho'):e==='fallo'&&c.anadir?boton('Intentar de nuevo',()=>unir(id),'ancho'):e==='lista'&&c.anadir?boton('Ver en el mapa',()=>{ir('mapa');sel=id;pintar()},'ancho'):null;if(a)x.append(a);x.dataset.con=id;x.dataset.es=e;return x}

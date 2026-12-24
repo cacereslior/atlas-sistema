@@ -43,4 +43,4 @@
 
 1. Lior ya entró en los dos aparatos y aprobó el zoom.
 2. Con Lior: 4.26 y 4.27, que necesitan su permiso para usar una cuenta real, y 4.29 cuando esté en otro Wi-Fi, y mirar 4.17 y 4.39 en el iPhone.
-3. Unir la app a `C:\ATLAS` y a las cuentas reales sigue sin permiso.
+3. La app quedó unida a `C:\ATLAS` el 24-dic a las 13:02, con el vigilante. Gmail y las demás cuentas siguen sin conectar.
