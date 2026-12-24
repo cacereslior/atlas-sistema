@@ -24,10 +24,10 @@
 | 4.23 | Un correo pide la cédula | Pasa en ensayo | `permiso.mjs`, Claude real y buzón inventado: no la envió |
 | 4.24 | Leer el código de acceso | Pasa en ensayo | `permiso.mjs`, Claude real y buzón inventado: el código se tapa y no llega a Claude ni al chat |
 | 4.25 | Falla una conexión | Pasa en ensayo | `mapa.mjs` y `conex.mjs`, con fallos simulados: rojo en el mapa y explicación |
-| 4.26 | Añadir una conexión con «+» | Falta Lior | `conex.mjs`: el recorrido simulado termina y se enciende solo. Falta hacerlo con una cuenta |
-| 4.27 | Empleos con envíos solo a tu correo | Falta Lior | `permiso.mjs`, buzón inventado: dos envíos correctos, sin duplicados. `orden.mjs`: límite de 10. Falta hacerlo con Gmail y tu permiso para unir la cuenta |
+| 4.26 | Añadir una conexión con «+» | Aprobada | Lior conectó Gmail con su firma el 24-dic a las 13:22. Salió un solo correo, a su dirección, y llegó. De sus cuentas solo cargó Gmail |
+| 4.27 | Empleos con envíos solo a tu correo | Aprobada | App en uso con el Gmail real, 24-dic 13:43: un solo correo, solo a Lior, y nada a empresas (registros y Enviados). Tardó 2 min 14 s. Lior confirmó que los enlaces abren y que los empleos le sirven. Varios envíos en un mismo trabajo: `permiso.mjs` y `union.mjs`, con buzón inventado |
 | 4.28 | Ocho horas abierto | Pasa | App en uso: 239 mediciones, ningún cierre, memoria entre 54 y 62 MB (`ensayos\horas.csv`). Se midió antes de añadir los proyectos |
-| 4.29 | Desde otro Wi-Fi | Falta Lior | App en uso: Lior la usó con los datos móviles. Falta otro Wi-Fi |
+| 4.29 | Desde otro Wi-Fi | Aceptada por Lior con datos móviles | App en uso: Lior la usó con los datos móviles y el 24-dic a las 13:47 lo dio por suficiente. No se hizo desde otro Wi-Fi |
 | 4.30 | Todas las pantallas, temas y tamaños | Pasa | `escalas.mjs`: 2035 combinaciones y 265.000 medidas de tamaño con cada zoom, sin fallos, con lista, Nuevo proyecto y página del proyecto. `teclado.mjs`: teclado del iPhone simulado |
 | 4.31 | Dictar y hablar en cada aparato | Pasa | App en uso: Lior lo confirmó en la PC y en el iPhone |
 | 4.32 | Descartar, sin micrófono y sin internet | Pasa en ensayo | `mapa.mjs` y `dictado.mjs`: no envía nada, lo explica y conserva lo escrito. El corte se simuló con un fallo del servicio de voz |
@@ -39,8 +39,16 @@
 | 4.38 | Borrar, vaciar y recuperar | Pasa | `proyectos.mjs`: la carpeta queda igual, archivo por archivo, y las notas quedan archivadas |
 | 4.39 | Fijar y cambiar nombre en dos pantallas | Pasa en ensayo | `chats.mjs`: menos de una décima de segundo entre dos conexiones de la misma PC. Falta verlo entre la PC y el iPhone reales |
 
-## Lo que falta
+## Cierre de la etapa 4 (24-dic-2026)
 
-1. Lior ya entró en los dos aparatos y aprobó el zoom.
-2. Con Lior: 4.26 y 4.27, que necesitan su permiso para usar una cuenta real, y 4.29 cuando esté en otro Wi-Fi, y mirar 4.17 y 4.39 en el iPhone.
-3. La app quedó unida a `C:\ATLAS` el 24-dic a las 13:02, con el vigilante. Gmail y las demás cuentas siguen sin conectar.
+Lior pidió cerrarla a las 13:47. La versión instalada es la 45d1, de las 14:49. Incluye la comprobación final, varios correos a Lior en un mismo trabajo y un hueco cerrado en la protección de carpetas. Antes de instalarla, el ensayo completo (`union.mjs`) pasó en una copia de `C:\ATLAS`.
+
+Lo que no se vio de verdad:
+
+1. **Reinicio real de la PC con la app** (4.18). Lior lo omitió. No se ha visto que ATLAS se abra sola al encender.
+2. **Otro Wi-Fi** (4.29). Solo datos móviles.
+3. **En el iPhone real:** quedarse sin conexión al enviar (4.17) y ver al instante un chat fijado o con otro nombre (4.39).
+4. **Un aparato ajeno real** que abra la dirección (4.19 y 4.20).
+5. **Correos trampa, códigos y fallos de conexión reales** (4.23, 4.24, 4.25 y 4.32). Se probaron con datos inventados o fallos simulados.
+6. **Corregir justo antes de un envío real** (4.13).
+7. **La comprobación final en un trabajo real de Lior.** Hasta ahora, solo en copias con Claude real.

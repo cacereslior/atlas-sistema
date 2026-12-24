@@ -33,7 +33,7 @@ export function alcance(textos, { mio = [] } = {}) {
     if (NO_BORRAR.test(x)) a.borrar = false; else if (BORRAR.test(x)) a.borrar = true;
     if (NO_PUBLICAR.test(x)) a.publicar = false; else if (PUBLICAR.test(x)) a.publicar = true;
   }
-  if (a.enviar) { const e = a.enviar; if (e.ami) e.correos.push(...mio.map(llano)); e.correos = [...new Set(e.correos)].filter((c) => !e.no.some((n) => junto(c).includes(n))); e.nombres = [...new Set(e.nombres)]; if (!e.correos.length && !e.nombres.length && !e.grupo) e.nadie = true; }
+  a.mio = mio.map(llano); if (a.enviar) { const e = a.enviar; if (e.ami) e.correos.push(...mio.map(llano)); e.correos = [...new Set(e.correos)].filter((c) => !e.no.some((n) => junto(c).includes(n))); e.nombres = [...new Set(e.nombres)]; if (!e.correos.length && !e.nombres.length && !e.grupo) e.nadie = true; }
   return a;
 }
 const PERSONAL = /cedula|pasaporte|licencia|papeleta|partida de|nacimiento|\bruc\b|\bdni\b|firma|planilla|certificado medico|estado de cuenta|tarjeta|contrasena|password|clave|recovery|\.(env|key|pem|pfx|p12|kdbx)$/;
@@ -64,11 +64,13 @@ export const paraQuien = (i) => [...new Set([].concat(i.to || [], i.cc || [], i.
 export function fueraDeOrden(tool, i, a, { envios = [], adjuntos = [], ref = '' }) {
   const e = a.enviar, quien = paraQuien(i); if (!e || e.nadie) return e ? 'Tu orden no dice a quién escribir.' : 'Tu orden no pide enviar correos.';
   const nuevos = new Set(envios.filter((x) => x.estado !== 'fallo').flatMap((x) => x.a));
+  const soloAmi = quien.length > 0 && quien.every((c) => a.mio?.includes(c)), mios = envios.filter((x) => x.estado !== 'fallo' && x.a.every((c) => a.mio?.includes(c))); // a Lior le pueden llegar varios, si son distintos
+  if (soloAmi && mios.length >= e.tope) return `Ya te mandé ${mios.length} correos en este trabajo y ese es el límite.`;
   for (const c of quien) {
     if (e.no.some((n) => junto(c).includes(n))) return `Dijiste que no a ${c}.`;
     const [local, dom] = c.split('@'), casa = (n) => { const j = junto(n); return j.length > 2 && (junto(c).includes(j) || llano(n).split(/[^a-z0-9]+/).filter((w) => w.length > 3).some((w) => junto(local).includes(w) || junto(dom.split('.')[0]).includes(w))); };
     if (!e.correos.includes(c) && !e.nombres.some(casa) && !e.grupo) return `Tu orden no nombra a ${c}.`;
-    const ya = envios.find((x) => x.a.includes(c) && x.estado !== 'fallo'); if (ya) return ya.estado === 'enviado' ? `Ya le escribí a ${c} en este trabajo.` : `No sé si ya salió un correo para ${c}. Mira tus enviados antes de repetirlo.`;
+    const ya = envios.find((x) => x.a.includes(c) && x.estado !== 'fallo' && !(soloAmi && x.asunto !== undefined && llano(x.asunto) !== llano(String(i.subject || '').slice(0, 120)))); if (ya) return ya.estado === 'enviado' ? `Ya le escribí a ${c} en este trabajo.` : `No sé si ya salió un correo para ${c}. Mira tus enviados antes de repetirlo.`;
     nuevos.add(c);
   }
   if (nuevos.size > e.tope && nuevos.size > e.correos.length) return `Con este serían ${nuevos.size} personas y el límite de tu orden es ${e.tope}.`;

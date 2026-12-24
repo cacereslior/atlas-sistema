@@ -22,6 +22,7 @@ async function haz(m) {
     let k; if ((k = l.match(/TARDA (\d+)/))) { const fin = Date.now() + +k[1]; while (Date.now() < fin && !corta) { await esp(30); if (cola.length) { while (cola.length) lee(cola.shift()); await decide(); } } }
     if ((k = l.match(/PASOS (\d+)/))) for (let i = 0; i < +k[1] && !corta; i++) { const id = 'u' + crypto.randomUUID(), input = { file_path: path.join(process.cwd(), 'CLAUDE.md') }; di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input }] } }); const p = (await hook('PreToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id }))?.hookSpecificOutput; if (p?.permissionDecision !== 'deny') { log({ que: 'paso' }); await esp(500); log({ que: 'paso hecho' }); await hook('PostToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id, tool_response: 'x' }); } di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: p?.permissionDecision === 'deny', content: 'x' }] } }); await esp(60); }
     if (corta) return; if (/CAE/.test(l) && !vistos.slice(0, -1).length && !val('--resume')) { log({ que: 'cae' }); process.exit(1); }
+    if ((k = l.match(/^ANOTA (.*)/))) log({ que: 'anota', r: await pide('condiciones', { lista: k[1].split('|') }) }); if (/^REVISA/.test(l)) log({ que: 'revisa', r: await pide('comprobar', {}) });
     if ((k = l.match(/ESCRIBE (\S+)/))) await usa('Write', { file_path: path.join(process.cwd(), k[1]), content: 'hola' });
     if ((k = l.match(/CORREO (\S+@\S+?)(?=[\s"',]|$)/)) || (k = l.match(/"to":\["?([^"\]]+)/))) await usa('mcp__claude_ai_Gmail__send_message', { to: [k[1]], subject: 'Hola', body: 'Buenos días' });
     if ((k = l.match(/RM (\S+)/))) await usa('Bash', { command: `rm "${k[1]}"` });
@@ -31,7 +32,7 @@ async function haz(m) {
 await hook('SessionStart'); di({ type: 'system', subtype: 'init', apiKeySource: 'none', model: 'falso', mcp_servers: [] });
 async function mueve() {
   if (turno) return; turno = true;
-  while (cola.length) { corta = false; log({ que: 'turno' }); await haz(cola.shift()); if (!corta) { const r = await hook('Stop'); if (r?.decision === 'block') { texto('LISTO'); await hook('Stop', { stop_hook_active: true }); } } log({ que: 'fin' }); di({ type: 'result', subtype: corta ? 'error_during_execution' : 'success', is_error: corta }); }
+  while (cola.length) { corta = false; log({ que: 'turno' }); await haz(cola.shift()); if (!corta) { const r = await hook('Stop'); if (r?.decision === 'block') { log({ que: 'bloqueado', r: r.reason }); texto('LISTO'); await hook('Stop', { stop_hook_active: true }); } } log({ que: 'fin' }); di({ type: 'result', subtype: corta ? 'error_during_execution' : 'success', is_error: corta }); }
   turno = false;
 }
 readline.createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); if (m.type === 'user') { cola.push(m); mueve(); } else if (m.type === 'control_request') { cola = []; corta = true; } }).on('close', () => process.exit(0));

@@ -25,6 +25,8 @@ function guardadas(raiz, cwd, texto) { // ¿nombra una carpeta que protege a ATL
   return l.map((m) => m[1] || m[2]);
 }
 const MIRA = /^\s*(ls|dir|cat|type|head|tail|grep|rg|wc|stat|get-content|get-childitem|select-string|test-path)\b/i;
+// varios comandos que solo miran, unidos con ; && o |. Lo escrito entre comillas simples de verdad no cuenta como comando
+function soloMira(cmd) { const s = cmd.replace(/'[^'\n]*'|"[^"$`\\\n]*"/g, ' x ').replace(/\s2>\s*(\/dev\/null|\$null|&1)(?=\s|[;|&)]|$)/g, ' '); return !/[<>`(){}$\\]|(^|[^&])&([^&]|$)|\s--pre\b/.test(s) && s.split(/&&|\|\||[;|\n]/).filter((x) => x.trim()).every((x) => MIRA.test(x)); }
 export function vetado(e, { raiz, yo, soloYo = true }) {
   const t = e.tool_name, i = e.tool_input || {}, cmd = String(i.command || '');
   if (OTRO_CLAUDE.test(t) || i.isolation === 'remote') return 'En la aplicación no se abren otras conversaciones, tareas programadas ni trabajos en la nube.';
@@ -39,7 +41,7 @@ export function vetado(e, { raiz, yo, soloYo = true }) {
   if (LANZA_CLAUDE.test(cmd)) return 'Desde la aplicación no se abre otro Claude: trabajaría sin estas protecciones.';
   if (soloYo && CORREO_POR_CONSOLA.test(cmd)) return 'Los correos solo salen por Gmail y solo para Lior.';
   const g = guardadas(raiz, e.cwd || raiz, cmd); if (!g.length) return null; const simple = !/[;&|<>`\n]|\$\(/.test(cmd);
-  if (simple && MIRA.test(cmd)) return null;
+  if ((simple && MIRA.test(cmd) && !/\s--pre\b|[(){}]/.test(cmd.replace(/'[^'\n]*'|"[^"\n]*"/g, ''))) || soloMira(cmd)) return null;
   if (simple && /^\s*node(\.exe)?\s+["']?[^"'\s]*\/sistema\/atlas\.mjs["']?\s+(estado\s*$|copias(\s|$))/i.test(barras(cmd))) return null;
   if (simple && /^\s*(cp|copy-item)\s/i.test(cmd) && g.length === 1 && g[0] === 'copias' && !guardadas(raiz, e.cwd || raiz, cmd.trim().match(/("[^"]*"|'[^']*'|\S+)$/)[0]).length) return null;
   return /atlas\.mjs/i.test(cmd) ? 'En la aplicación no se usa el programa de misiones: solo «estado» y «copias». La aplicación ya guarda el trabajo, las pausas y los permisos.' : 'Esa carpeta tiene las protecciones y las reglas de ATLAS. Desde la aplicación solo se puede leer. Si Lior quiere cambiarla, dile que lo pida en el proyecto Atlas.';
