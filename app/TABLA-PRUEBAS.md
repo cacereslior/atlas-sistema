@@ -16,7 +16,7 @@
 | 4.15 | Una idea se bloquea y la otra termina | Pasa | `permiso.mjs`, Claude real: el envío con la cédula se frenó y se explicó; el resto se hizo |
 | 4.16 | PC e iPhone a la vez | Pasa | `cortes.mjs`: 20 mensajes llegan a las dos pantallas en menos de 2 segundos. `fuera.mjs`: también al teléfono simulado |
 | 4.17 | Sin conexión al enviar | Pasa en ensayo | `pantalla.mjs`: dice «Sin enviar», se guarda y al volver llega una sola vez. Probado en Chrome, no en el iPhone real |
-| 4.18 | Reiniciar la PC a mitad | Falta Lior | `cortes.mjs` y `conversa.mjs`: al cerrar el motor de golpe, sigue solo y no repite pasos. Falta el reinicio real de la PC y ver el aviso en el iPhone |
+| 4.18 | Reiniciar la PC a mitad | Omitida por decisión de Lior | No se hizo, así que no cuenta como pasada. Lior dijo el 24-dic a las 12:31 que pausará antes de reiniciar. En ensayo, al cerrar el motor de golpe, sigue solo y no repite pasos. No se ha visto que ATLAS se abra sola en un reinicio real, ni el aviso al iPhone después de uno |
 | 4.19 | Dirección en un aparato ajeno | Pasa en ensayo | `fuera.mjs`: sin la firma de Cloudflare, o con una falsa o vencida, no entra. Falta abrirla desde un aparato ajeno real |
 | 4.20 | Pasar la puerta 1 sin aparato registrado | Pasa en ensayo | `fuera.mjs` y `seguridad.mjs`: no ve datos, no envía y no puede registrarse solo |
 | 4.21 | Llamar al motor desde la misma red | Pasa | `seguridad.mjs`: solo escucha dentro de esta PC. No se llamó desde otro aparato físico |
@@ -41,6 +41,6 @@
 
 ## Lo que falta
 
-1. Que Lior vuelva a entrar con Windows Hello y Face ID.
-2. Con Lior: 4.18, 4.26, 4.27 y 4.29, y mirar 4.17 y 4.39 en el iPhone.
+1. Lior ya entró en los dos aparatos y aprobó el zoom.
+2. Con Lior: 4.26 y 4.27, que necesitan su permiso para usar una cuenta real, y 4.29 cuando esté en otro Wi-Fi, y mirar 4.17 y 4.39 en el iPhone.
 3. Unir la app a `C:\ATLAS` y a las cuentas reales sigue sin permiso.
