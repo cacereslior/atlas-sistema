@@ -52,3 +52,15 @@ Lo que no se vio de verdad:
 5. **Correos trampa, códigos y fallos de conexión reales** (4.23, 4.24, 4.25 y 4.32). Se probaron con datos inventados o fallos simulados.
 6. **Corregir justo antes de un envío real** (4.13).
 7. **La comprobación final en un trabajo real de Lior.** Hasta ahora, solo en copias con Claude real.
+
+## Después del cierre: imágenes, «Abrir» y esperar el sí (24-dic, versión 5fa5, instalada a las 15:20)
+
+| Qué | Cómo se probó | Resultado |
+|---|---|---|
+| Página en su marco aislado | `ver.mjs`: una página maliciosa intenta salir a internet, leer chats, escribir como Lior, responder permisos, leer otros archivos, cambiar la dirección, abrir ventanas y usar el micrófono | Todo bloqueado; nada llegó al servidor que escuchaba |
+| No salir de la carpeta | `ver.mjs`: rutas con `..`, codificadas, de fuera, de red, enlaces duros, uniones, archivos ocultos y otro proyecto | Todas rechazadas |
+| No perder el juego | `ver.mjs`: girar, cambiar de aplicación, perder la conexión, cerrar la sesión y versión nueva | Sigue donde estaba |
+| Imágenes en el chat y ampliadas | `ver.mjs`, `fuera.mjs` y `escalas.mjs` (2532 combinaciones) | Bien |
+| Maquetas o «espera mi sí» | `ver.mjs` con un Claude de mentira y `verreal.mjs` con Claude de verdad, con «Tu orden ya es el permiso» encendido | Solo creó la maqueta y esperó |
+
+Sin ver de verdad: el iPhone real de Lior. En Safari, el bloqueo de llamadas directas entre aparatos (WebRTC) es una barrera más débil que en Chrome; la página no tiene datos de ATLAS que mandar. Los récords de un juego se pierden al cerrar la página. No se repitió `union.mjs`, para cuidar la cuota.

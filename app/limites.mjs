@@ -26,7 +26,7 @@ function guardadas(raiz, cwd, texto) { // ¿nombra una carpeta que protege a ATL
 }
 const MIRA = /^\s*(ls|dir|cat|type|head|tail|grep|rg|wc|stat|get-content|get-childitem|select-string|test-path)\b/i;
 // varios comandos que solo miran, unidos con ; && o |. Lo escrito entre comillas simples de verdad no cuenta como comando
-function soloMira(cmd) { const s = cmd.replace(/'[^'\n]*'|"[^"$`\\\n]*"/g, ' x ').replace(/\s2>\s*(\/dev\/null|\$null|&1)(?=\s|[;|&)]|$)/g, ' '); return !/[<>`(){}$\\]|(^|[^&])&([^&]|$)|\s--pre\b/.test(s) && s.split(/&&|\|\||[;|\n]/).filter((x) => x.trim()).every((x) => MIRA.test(x)); }
+export function soloMira(cmd) { const s = cmd.replace(/'[^'\n]*'|"[^"$`\\\n]*"/g, ' x ').replace(/\s2>\s*(\/dev\/null|\$null|&1)(?=\s|[;|&)]|$)/g, ' '); return !/[<>`(){}$\\]|(^|[^&])&([^&]|$)|\s--pre\b/.test(s) && s.split(/&&|\|\||[;|\n]/).filter((x) => x.trim()).every((x) => MIRA.test(x)); }
 export function vetado(e, { raiz, yo, soloYo = true }) {
   const t = e.tool_name, i = e.tool_input || {}, cmd = String(i.command || '');
   if (OTRO_CLAUDE.test(t) || i.isolation === 'remote') return 'En la aplicación no se abren otras conversaciones, tareas programadas ni trabajos en la nube.';

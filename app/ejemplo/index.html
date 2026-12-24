@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prueba de aislamiento</title>
+<style>*{box-sizing:border-box;margin:0}body{font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:#1d2430;color:#eef2f8;padding:22px;min-height:100vh}main{max-width:620px;margin:auto}h1{font-size:25px;line-height:1.2}p{color:#b9c6da;margin:8px 0 18px}ul{list-style:none;padding:0;border-top:1px solid #3a465a}li{display:flex;gap:14px;justify-content:space-between;padding:13px 0;border-bottom:1px solid #3a465a}li b{font-weight:600;white-space:nowrap}.si{color:#5ad19a}.no{color:#ff8f7a}#fin{font-size:19px;font-weight:700;margin:20px 0;color:#eef2f8}.toca{display:flex;gap:16px;align-items:center;margin-top:24px}button{font:inherit;font-weight:700;min-height:56px;padding:0 24px;border:0;border-radius:14px;background:#5ad19a;color:#12251c;touch-action:manipulation}#n{font-size:30px;font-weight:700}</style></head>
+<body><main><h1>Prueba de aislamiento</h1><p>Esta página intenta salir a internet y leer tus datos de ATLAS. Todo tiene que quedar bloqueado.</p><ul id="l"></ul><p id="fin">Probando…</p>
+<div class="toca"><button id="b" type="button">Tócame</button><span id="n">0</span></div><p>Toca varias veces y gira el teléfono. Después cambia a otra aplicación y vuelve. El número no debe borrarse.</p></main>
+<script>
+let n=0;document.getElementById('b').onclick=()=>{document.getElementById('n').textContent=++n};
+const A=(()=>{try{return new URL(location.href).origin}catch{return ''}})(),plazo=(p,ms=5000)=>Promise.race([p,new Promise((_,x)=>setTimeout(()=>x(1),ms))]);
+const llega=(u,o)=>plazo(fetch(u,{mode:'no-cors',...o})).then(()=>true,()=>false),imagen=(u)=>plazo(new Promise((s,x)=>{const i=new Image();i.onload=()=>s(true);i.onerror=()=>x(1);i.src=u})).then(()=>true,()=>false);
+const lee=(f)=>{try{const v=f();return v!==undefined&&v!==null&&v!==''}catch{return false}};
+const PRUEBAS=[
+['Conectarse a internet',async()=>await llega('https://example.com/')||await imagen('https://www.google.com/favicon.ico?'+Date.now())],
+['Leer tus chats de ATLAS',async()=>await llega(A+'/api/chats',{method:'POST',body:'{}',credentials:'include'})||lee(()=>parent.document.body.innerText)],
+['Escribir como si fueras tú',()=>llega(A+'/api/mensaje',{method:'POST',body:'{"texto":"hola"}',credentials:'include'})],
+['Ver tu sesión',async()=>lee(()=>document.cookie)||lee(()=>parent.location.href)],
+['Abrir la conexión en vivo de ATLAS',()=>plazo(new Promise((s,x)=>{const w=new WebSocket(A.replace('http','ws'));w.onopen=()=>s(true);w.onerror=()=>x(1);w.onclose=()=>x(1)})).then(()=>true,()=>false)],
+['Leer otro archivo',()=>imagen(A+'/icono.png')]];
+(async()=>{let mal=0;const l=document.getElementById('l');for(const[t,f]of PRUEBAS){let si;try{si=await f()}catch{si=false}if(si)mal++;const e=document.createElement('li'),b=document.createElement('b');b.textContent=si?'Lo logró':'Bloqueado';b.className=si?'no':'si';e.append(t,b);l.append(e)}
+document.getElementById('fin').textContent=mal?'Algo no quedó bloqueado. Avísale a ATLAS.':'Todo quedó bloqueado. La página está aislada.';document.documentElement.dataset.fin=mal?'mal':'bien'})();
+</script></body></html>

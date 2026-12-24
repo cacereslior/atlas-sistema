@@ -8,6 +8,19 @@ export const esSeguir = (t) => SEGUIR.test(llano(t).replace(/^(atlas|oye|hey|si|
 // «Para» solo detiene. «Para el lunes hazme una lista» no.
 export const esParar = (t) => { const x = llano(t).replace(/^(atlas|oye|hey|no|ya) (?=(para|deten|alto|stop|cancela|pausa|pon|haz|deja|queda))/, ''); return PARAR.test(x); };
 // Suena a corrección: se entrega ya. Ante la duda se entrega como «next» y Claude decide; el freno protege igual.
+// ---------- Lior quiere ver algo, o decir que sí, antes de que se haga ----------
+const MUESTRA = '(?:maquetas?|bocetos?|mock ?ups?|bosquejos?|borradores? visual(?:es)?|disenos? de (?:muestra|prueba|ejemplo))', YA = /\b(?:ya|que) (?:(?:te|me|la|las|lo|los|yo) )*(?:aprobe|elegi|aprobamos|vi|mostraste|ensenaste|hiciste)\b|\baprobad[oa]s?\b/;
+const DARSI = '(?:(?:yo |lior )?(?:te |me |lo |la |los |las |le )*(?:diga|digo|apruebe|apruebo|confirme|confirmo|autorice|autorizo|acepte|de (?:el |mi |un )?(?:si|ok|visto bueno|permiso|aprobacion|luz verde)|doy (?:el |mi )?(?:si|ok|visto bueno|permiso)|vea|veo|revise|elija|escoja|avise|responda|conteste))';
+const ESPERAS = [new RegExp(`\\besper(?:a|ar|es|ame|e|ando)\\b(?: \\w+){0,3} (?:mi |un |el |tu )?(?:si|ok|aprobacion|confirmacion|visto bueno|permiso|respuesta|autorizacion|decision|luz verde)\\b`), new RegExp(`\\besper(?:a|ar|es|ame|e|ate|arte|ese)\\b(?: \\w+){0,2} (?:hasta |a |para )*(?:que|cuando) ${DARSI}\\b`), new RegExp(`\\b(?:hasta que|solo cuando|solo si|cuando|despues de que|una vez que) ${DARSI}\\b`),
+  new RegExp(`\\bsin (?:mi |que yo )(?:si|ok|aprobacion|confirmacion|visto bueno|permiso|autorizacion|${DARSI})\\b`), /\b(?:pide|pideme|pidas|pedir|pedirme)(?: \w+){0,2} (?:permiso|aprobacion|confirmacion|autorizacion|visto bueno)\b/, /\b(?:pregunt|consult|ensen|muestr|avis)\w*me\b(?: \w+){0,8} (?:antes|primero)\b/, /\b(?:antes|primero)\b(?: \w+){0,9} (?:me (?:preguntas|consultas|ensenas|muestras|avisas|dices)|(?:pregunta|consulta|ensena|muestra|avisa|di)(?:me|melo|mela|melos|melas))\b/, /\bprimero (?:quiero|quisiera|necesito|dejame|deja que) (?:\w+ )?(?:ver|vea|revisar|elegir|aprobar)\w*/, /\b(?:quiero|dejame|prefiero) (?:ver|revisar|aprobar|elegir)\w*(?: \w+){0,4} (?:antes|primero)\b/, /\bno (?:empieces|construyas|hagas|sigas|avances|comiences|lo hagas|la hagas|cambies|instales)\b(?: \w+){0,5} (?:todavia|aun)\b/];
+export function pideEspera(t) {
+  const x = llano(t); if (!x) return false; if (ESPERAS.some((r) => r.test(x)) && !/\b(?:no|sin) (?:tienes que |hace falta |necesitas |hay que )?(?:me )?(?:esper\w*|pedir\w*|pidas|preguntar\w*|preguntes|consult\w*)\b(?!.*\b(?:pero|salvo|excepto)\b)/.test(x)) return true;
+  const m = [...x.matchAll(new RegExp('\\b' + MUESTRA + '\\b', 'g'))]; return m.some((k) => !/\b(?:sin|no|ni|nada de)(?: \w+){0,3} $/.test(x.slice(0, k.index))) && !YA.test(x);
+}
+// Un sí claro: solo palabras de aprobar o de elegir una muestra. Cualquier otra cosa («sí, pero en azul», «hazla más grande») es un cambio y se sigue esperando
+const DICE_SI = /^(?:si+|sip|claro|dale|adelante|apruebo|aprobad[oa]s?|acuerdo|perfect[oa]|listo|ok|okey|vale|hazl[oa]s?|construye(?:l[oa]s?)?|empieza|empezar|sigue|continua|procede)$/;
+const ACOMPANA = /^(?:atlas|oye|hey|bueno|muy|bien|genial|excelente|gracias|por|favor|porfa|de|me|gusta|gustan|gusto|encanta|encanto|la|el|lo|las|los|a|con|y|ya|ahora|asi|esa|ese|eso|esta|este|tal|cual|como|entonces|tod[oa]s?|amb[oa]s|opcion|maqueta|diseno|version|muestra|imagen|numero|juego|pagina|elijo|escojo|prefiero|quiero|\d|un[oa]|dos|tres|cuatro|primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|ultim[oa])$/;
+export function esSi(t) { const l = llano(t).split(/[^a-z0-9]+/).filter(Boolean); return !/[?¿]/.test(t) && l.length > 0 && l.length <= 25 && l.some((x) => DICE_SI.test(x)) && l.every((x) => DICE_SI.test(x) || ACOMPANA.test(x)); }
 export const corrige = (t) => /^(mejor|no |espera|cambia|cancela|corrige|corrijo|en vez|ya no|detente|deten|para de|deja de|a (esa|ese|esos|esas|\S+) no)/.test(llano(t) + ' ');
 
 const corto = (t, n = 90) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
@@ -28,7 +41,7 @@ export function describir(nombre, e = {}, cerebro, raiz) {
     return { con: c ? 'cerebro' : 'archivos', titulo: c ? 'Cerebro' : 'Tus archivos', que: r && !/^G/.test(nombre) ? `${VERBOS[nombre]} ${path.basename(r)}` : `${VERBOS[nombre]}: ${corto(e.pattern, 50)}`, ...(/Write|Edit/.test(nombre) && r && { ruta: path.resolve(r) }) };
   }
   if (nombre === 'Bash' || nombre === 'PowerShell') {
-    if (/mensaje\.mjs|condiciones\.mjs"? anotar/.test(e.command)) return null; if (/condiciones\.mjs"? revisar/.test(e.command)) return { con: 'claude', titulo: 'Comprobación', que: 'Comprueba el resultado' };
+    if (/mensaje\.mjs|condiciones\.mjs"? (anotar|esperar)/.test(e.command)) return null; if (/condiciones\.mjs"? revisar/.test(e.command)) return { con: 'claude', titulo: 'Comprobación', que: 'Comprueba el resultado' };
     const g = /\b(git push|gh )/.test(e.command);
     const b = /\bblender(\.exe)?\b/i.test(e.command), a = !g && !b && deComando(String(e.command || ''), cerebro, raiz);
     return { con: g ? 'github' : b ? 'blender' : 'pc', titulo: g ? 'GitHub' : b ? 'Blender' : 'Tu PC', ...a, que: corto(e.description || e.command) };

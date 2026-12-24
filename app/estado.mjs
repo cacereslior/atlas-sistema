@@ -24,10 +24,12 @@ export class Historial {
     else if (e.tipo === 'devuelto' && m) m.estado = m.automatico ? 'descartado' : 'recibido'; // lo que escribió el programa no se repite
     else if (e.tipo === 'decision') { const x = [...this.mensajes.values()].find((y) => y.num === e.num); if (x) { x.decision = e.decision; x.pendiente = e.decision === 'despues'; } if (['sumar', 'cambiar'].includes(e.decision)) this.tocado = e.n; }
     else if (e.tipo === 'turno_de') { const x = [...this.mensajes.values()].find((y) => y.num === e.num); if (x) { x.pendiente = false; if (this.trabajo) x.trabajo = this.trabajo.id; } }
-    else if (e.tipo === 'trabajo') { this.trabajo = { id: e.id, titulo: e.titulo, desde: e.hora }; this.cond = this.comp = null; this.tocado = 0; }
+    else if (e.tipo === 'trabajo') { this.trabajo = { id: e.id, titulo: e.titulo, desde: e.hora }; this.cond = this.comp = null; this.tocado = 0; this.retenido = false; }
+    else if (e.tipo === 'espera_si') this.retenido = { mensaje: e.mensaje };
+    else if (e.tipo === 'aprobado') this.retenido = false;
     else if (e.tipo === 'condiciones') { this.cond = e.lista; this.tocado = e.n; }
     else if (e.tipo === 'comprobacion') this.comp = { estado: e.estado, n: e.n, vueltas: (this.comp?.vueltas || 0) + (e.estado === 'mirando' ? 1 : 0) };
-    else if (e.tipo === 'fin') { this.trabajo = null; for (const u of this.usos.values()) if (!u.fin) u.fin = true; }
+    else if (e.tipo === 'fin') { this.trabajo = null; this.retenido = false; if (this.pausa?.por === 'aprobar') this.pausa = null; for (const u of this.usos.values()) if (!u.fin) u.fin = true; }
     else if (e.tipo === 'sesion') { this.sesion = e.id; this.deSesion = e; }
     else if (e.tipo === 'pausa') this.pausa = { por: e.por, hasta: e.hasta, desde: e.hora };
     else if (e.tipo === 'sigue') this.pausa = null;

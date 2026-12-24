@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="900" height="600" font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+<rect width="900" height="600" fill="#1d2430"/><rect y="430" width="900" height="170" fill="#2b3444"/>
+<rect x="90" y="140" width="330" height="220" rx="16" fill="#0f141c" stroke="#5b6b85" stroke-width="8"/><rect x="230" y="360" width="50" height="50" fill="#5b6b85"/><rect x="170" y="405" width="170" height="18" rx="9" fill="#5b6b85"/>
+<path d="M150 265l60 60 140-140" fill="none" stroke="#5ad19a" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="480" y="210" fill="#fff" font-size="46" font-weight="700">Imagen de prueba</text><text x="480" y="262" fill="#b9c6da" font-size="27">Si ves este dibujo en el chat,</text><text x="480" y="298" fill="#b9c6da" font-size="27">las imágenes funcionan.</text>
+<text x="480" y="372" fill="#b9c6da" font-size="15">Letra pequeña: tócala y amplía para poder leerla bien.</text>
+<g font-size="24" fill="#1d2430" font-weight="700"><rect x="90" y="485" width="215" height="60" rx="14" fill="#5ad19a"/><text x="197" y="523" text-anchor="middle">Verde</text><rect x="342" y="485" width="215" height="60" rx="14" fill="#f2be5c"/><text x="449" y="523" text-anchor="middle">Amarillo</text><rect x="595" y="485" width="215" height="60" rx="14" fill="#ff8f7a"/><text x="702" y="523" text-anchor="middle">Coral</text></g></svg>
