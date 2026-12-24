@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 
 const MIN = 60e3;
 const ACTIVOS = ['trabajando', 'disenando'];
@@ -74,7 +74,7 @@ export async function vigilar(x) {
   try {
     const v = x.leerJson(F) || { modo: 'registro' };
     const activo = v.modo === 'activo';
-    const linea = (t) => { if (v.ultima_linea === t) return; v.ultima_linea = t; fs.appendFileSync(path.join(x.MISIONES, 'vigilante.log'), `${x.ahora()} ${activo ? '' : '[solo registro] '}${t}\n`); };
+    const linea = (t, siempre) => { if (v.ultima_linea === t && !siempre) return; v.ultima_linea = t; fs.appendFileSync(path.join(x.MISIONES, 'vigilante.log'), `${x.ahora()} ${activo ? '' : '[solo registro] '}${t}\n`); };
     const t = Date.now();
     // 1. conexión: cuánto estuvo la PC apagada, dormida o sin internet
     const red = x.red ?? await hayInternet(), c = x.leerJson(CON) || {};
@@ -106,7 +106,7 @@ export async function vigilar(x) {
     if (d.cerrar && suya.entrypoint !== 'cli') d = { accion: 'nada', motivo: 'la conversación es de la app de Claude, que continúa sola' };
     if (!m && !abiertas.length && !reciente) d = v.aperturas.length >= MAX_RELANZOS ? { accion: 'nada', motivo: 'se abrió tres veces en media hora y se cerró; espero' } : { accion: 'abrir', motivo: 'no hay ninguna conversación de ATLAS' };
     if (!red && !['nada', 'bloquear'].includes(d.accion)) d = { accion: 'nada', motivo: 'espero internet' };
-    linea(`${m ? `"${m.titulo}" ${m.estado}. ` : ''}${d.accion}: ${d.motivo}`);
+    linea(`${m ? `"${m.titulo}" ${m.estado}. ` : ''}${d.accion}: ${d.motivo}`, activo && d.accion !== 'nada');
     if (activo && d.accion !== 'nada') {
       if (d.accion === 'bloquear') x.modificar(m.id, (n) => x.pasar(n, 'bloqueada', `El vigilante la relanzó ${MAX_RELANZOS} veces sin avance. Hay que revisar qué pasa.`));
       else {
@@ -131,10 +131,11 @@ export async function vigilar(x) {
   } finally { fs.rmSync(CANDADO, { force: true }); }
 }
 
-// Abre una ventana minimizada de ATLAS con control remoto
+// Abre una ventana minimizada de ATLAS con control remoto. "start" exige el título entre comillas de verdad.
 export function abrirVentana(sistema, id, mensaje) {
-  const a = ['/c', 'start', 'ATLAS', '/min', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(sistema, 'abrir.ps1')];
-  if (id) a.push('-Reanudar', id);
-  if (mensaje) a.push('-Codigo', Buffer.from(mensaje, 'utf8').toString('base64'));
-  spawn('cmd.exe', a, { env: limpio(), windowsHide: true, detached: true, stdio: 'ignore' }).unref();
+  let a = `/d /c start "ATLAS" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${path.join(sistema, 'abrir.ps1')}"`;
+  if (id && /^[\w-]+$/.test(id)) a += ` -Reanudar ${id}`;
+  if (mensaje) a += ` -Codigo ${Buffer.from(mensaje, 'utf8').toString('base64')}`;
+  const r = spawnSync('cmd.exe', [a], { env: limpio(), windowsHide: true, windowsVerbatimArguments: true, encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'ignore', 'pipe'] });
+  if (r.status !== 0) throw new Error(`No se pudo abrir la ventana de ATLAS: ${r.stderr || r.error || r.status}`);
 }
