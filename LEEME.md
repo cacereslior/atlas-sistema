@@ -47,3 +47,7 @@ Cada acción deja una señal al pedir permiso y otra al ejecutarse. Al final de 
 
 ## Deshacer
 Repón la copia más reciente de `.claude/settings.json.<fecha>.copia`. No se borra ninguna misión. Para volver a la etapa 2: `node atlas.mjs vigilante apagar`, `git checkout etapa-2` y la copia de ajustes.
+
+## Aplicación (etapa 4)
+
+El código está en `app/`. Todavía es de ensayo: no está unida a `C:\ATLAS` ni a cuentas reales. La tabla de pruebas es `app/TABLA-PRUEBAS.md`. Los datos, las claves y el dominio viven solo en la PC, en `app/datos`, y nunca se suben.

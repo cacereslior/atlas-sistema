@@ -1,0 +1,6 @@
+// Si las protecciones no cargan, Claude no debe llegar a hacer nada. Aquí se apagan a propósito.
+import fs from 'node:fs'; import path from 'node:path'; import { preparar, Aparato, ver, cerrarPrueba, esp } from './cliente.mjs';
+const con = (s) => ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', ...(s ? ['--settings', s] : [])];
+const una = async (n, puerto, s, espera) => { const m = preparar(n, puerto, { extra: con(s) }); await m.abrir(); const yo = new Aparato(m); await yo.registrar(); await yo.decir('Crea hola.txt con la palabra hola.'); await m.espera(n, (e) => e.find((x) => x.tipo === espera), 50); await esp(1500); const r = { hay: fs.existsSync(path.join(m.raiz, 'hola.txt')), e: m.eventos(), log: fs.readFileSync(path.join(m.datos, 'motor.log'), 'utf8') }; m.matar(); return r; };
+const [a, b] = await Promise.all([una('sin', 8871, '{"disableAllHooks":true}', 'pausa'), una('con', 8872, null, 'fin')]);
+ver('sin protecciones no trabaja', !a.hay && /SIN GUARDIA/.test(a.log), a.e.filter((x) => x.tipo === 'aviso').at(-1).texto); ver('con protecciones trabaja', b.hay && !/SIN GUARDIA/.test(b.log)); ver('cada mensaje se entrega una sola vez', b.e.filter((x) => x.tipo === 'entregado').length === 1); cerrarPrueba();

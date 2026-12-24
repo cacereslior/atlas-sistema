@@ -1,0 +1,52 @@
+// Qué quiso decir Lior con un mensaje, y cómo se explica en el chat lo que hace Claude.
+import path from 'node:path';
+const llano = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¡!¿?.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+const RELLENO = '(?: (?:ya|ahora|ahorita|todo|eso|esto|atlas|por favor|porfa|mismo|el trabajo|lo que haces|lo que estas haciendo))*';
+const PARAR = new RegExp(`^(?:no )?(?:para|parar|parate|detente|detener|deten|detenlo|alto|stop|cancela|cancelar|cancelalo|pausa|pausar)${RELLENO}$`);
+// «Para» solo detiene. «Para el lunes hazme una lista» no.
+export const esParar = (t) => { const x = llano(t).replace(/^(atlas|oye|hey|no|ya) (?=(para|deten|alto|stop|cancela|pausa))/, ''); return PARAR.test(x); };
+// Suena a corrección: se entrega ya. Ante la duda se entrega como «next» y Claude decide; el freno protege igual.
+export const corrige = (t) => /^(mejor|no |espera|cambia|cancela|corrige|corrijo|en vez|ya no|detente|deten|para de|deja de|a (esa|ese|esos|esas|\S+) no)/.test(llano(t) + ' ');
+
+const corto = (t, n = 90) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+const SERVICIOS = [[/gmail/i, 'gmail', 'Gmail'], [/drive/i, 'drive', 'Google Drive'], [/calendar/i, 'cal', 'Calendar'], [/classroom/i, 'class', 'Classroom'], [/github/i, 'github', 'GitHub'], [/chrome|browser/i, 'nav', 'Chrome'], [/blender/i, 'blender', 'Blender']];
+const VERBOS = { Read: 'Lee', Write: 'Escribe', Edit: 'Cambia', NotebookEdit: 'Cambia', Glob: 'Busca archivos', Grep: 'Busca en archivos' };
+// Lee, busca o crea archivos con un comando: en el chat sale como «Tus archivos» o «Cerebro», no como «Tu PC»
+const DE_ARCHIVOS = /(^|[;&|(\n]\s*)(cat|ls|head|tail|less|grep|rg|find|sed|awk|wc|cp|mv|mkdir|touch|tee|dir|type|Get-Content|Get-ChildItem|Select-String|Set-Content|Out-File|New-Item|Copy-Item)\b/i;
+function deComando(c, cerebro, raiz) {
+  const sin = c.replace(/(<<-?\s*["']?(\w+)["']?[^\n]*\n)[\s\S]*?\n\s*\2\b/g, '$1'), d = sin.match(/(?:^|[^>&\d])>>?\s*("[^"\n]+"|'[^'\n]+'|[^\s;&|<>"']+)/)?.[1]?.replace(/^["']|["']$/g, '');
+  let ruta = d && !/[$`*]|^\/dev\//.test(d) && raiz && !/(^|[\s;&|(])cd\s/.test(sin) ? path.resolve(raiz, d.replace(/^\/([a-z])\//i, '$1:/')) : null;
+  if (!ruta && !DE_ARCHIVOS.test(sin) && !(d && !/^\/dev\/|^\$null|^nul$/i.test(d))) return null;
+  const c2 = cerebro && (sin.toLowerCase().includes('cerebro')); return { con: c2 ? 'cerebro' : 'archivos', titulo: c2 ? 'Cerebro' : 'Tus archivos', ...(ruta && { ruta }) };
+}
+export function describir(nombre, e = {}, cerebro, raiz) {
+  if (/^(ToolSearch|TodoWrite|Task(Create|Update|List|Get)|Skill|EnterPlanMode|ExitPlanMode|StructuredOutput)$/.test(nombre)) return null;
+  if (VERBOS[nombre]) {
+    const r = e.file_path || e.notebook_path || e.path || '', c = cerebro && path.resolve(r || '.').toLowerCase().startsWith(path.resolve(cerebro).toLowerCase());
+    return { con: c ? 'cerebro' : 'archivos', titulo: c ? 'Cerebro' : 'Tus archivos', que: r && !/^G/.test(nombre) ? `${VERBOS[nombre]} ${path.basename(r)}` : `${VERBOS[nombre]}: ${corto(e.pattern, 50)}`, ...(/Write|Edit/.test(nombre) && r && { ruta: path.resolve(r) }) };
+  }
+  if (nombre === 'Bash' || nombre === 'PowerShell') {
+    if (/mensaje\.mjs/.test(e.command)) return null;
+    const g = /\b(git push|gh )/.test(e.command);
+    const b = /\bblender(\.exe)?\b/i.test(e.command), a = !g && !b && deComando(String(e.command || ''), cerebro, raiz);
+    return { con: g ? 'github' : b ? 'blender' : 'pc', titulo: g ? 'GitHub' : b ? 'Blender' : 'Tu PC', ...a, que: corto(e.description || e.command) };
+  }
+  if (nombre === 'WebSearch') return { con: 'web', titulo: 'Internet', que: `Busca: ${corto(e.query, 70)}` };
+  if (nombre === 'WebFetch') { let h = ''; try { h = new URL(e.url).host; } catch {} return { con: 'web', titulo: 'Internet', que: `Lee ${h || 'una página'}` }; }
+  if (nombre === 'Agent' || nombre === 'Task') return { con: 'claude', titulo: 'Ayudante de Claude', que: corto(e.description) };
+  const m = nombre.match(/^mcp__(.+)__([\w-]+)$/);
+  if (m) { const s = SERVICIOS.find(([r]) => r.test(m[1])), quien = [].concat(e.to || []).join(', '); return { con: s?.[1] || 'otro', titulo: s?.[2] || m[1].replace(/^claude_ai_/, '').replace(/_/g, ' '), que: /send|reply|forward/.test(m[2]) && quien ? `Escribe a ${quien}` : corto(m[2].replace(/[_-]/g, ' ')), ...(s?.[1] === 'gmail' && /linkedin/i.test(JSON.stringify(e)) && !/send|reply|forward/.test(m[2]) && { tambien: 'linkedin' }) }; }
+  return { con: 'claude', titulo: 'Claude', que: nombre };
+}
+// Lo que lee Lior antes de firmar sale de la acción real, no de lo que cuente Claude
+export function explicar(nombre, e = {}, frase) {
+  const campos = [];
+  const pon = (k, v) => { if (v !== undefined && v !== null && String(v).length) campos.push([k, String(v)]); };
+  if (/__(send_message|reply|forward|create_draft)$/.test(nombre)) {
+    pon('Para', [].concat(e.to || []).join(', ')); pon('Copia', [].concat(e.cc || []).join(', ')); pon('Copia oculta', [].concat(e.bcc || []).join(', ')); pon('Asunto', e.subject);
+    return { titulo: 'ATLAS quiere escribir un correo', campos, texto: e.body || e.forwardText || String(e.htmlBody || '').replace(/<[^>]+>/g, ' ') || '', archivos: (e.attachments || []).map((a) => a.filename || 'archivo sin nombre'), boton: 'Enviar' };
+  }
+  if (nombre === 'Bash' || nombre === 'PowerShell') return { titulo: frase || 'ATLAS quiere ejecutar esto en tu PC', campos: e.description && !frase ? [['Para qué', e.description]] : [], codigo: e.command, archivos: [], boton: 'Permitir' };
+  if (/^(Write|Edit)$/.test(nombre)) return { titulo: frase || `ATLAS quiere ${nombre === 'Write' ? 'escribir' : 'cambiar'} un archivo`, campos: [['Archivo', e.file_path]], codigo: String(e.content ?? e.new_string ?? '').slice(0, 4000), archivos: [], boton: 'Permitir' };
+  return { titulo: frase || `ATLAS quiere usar ${nombre.replace(/^mcp__(claude_ai_)?/, '').replace(/__/g, ': ').replace(/_/g, ' ')}`, campos: [], codigo: JSON.stringify(e, null, 2).slice(0, 6000), archivos: [], boton: 'Permitir' };
+}

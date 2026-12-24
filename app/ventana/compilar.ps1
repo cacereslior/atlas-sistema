@@ -1,0 +1,8 @@
+# Dibuja el icono y compila la ventana con el compilador que ya trae Windows
+$d=$PSScriptRoot;Add-Type -AssemblyName System.Drawing
+$pngs=foreach($n in 16,24,32,48,64,256){$b=New-Object Drawing.Bitmap $n,$n;$g=[Drawing.Graphics]::FromImage($b);$g.SmoothingMode='AntiAlias';$g.ScaleTransform($n/64,$n/64);$g.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(250,249,245))),0,0,64,64);$k=[Drawing.Color]::FromArgb(30,30,29);$p=New-Object Drawing.Pen $k,$(if($n -le 24){6.5}else{4.5});$p.StartCap=$p.EndCap='Round';$p.LineJoin='Round';$g.DrawLines($p,[Drawing.PointF[]]@((New-Object Drawing.PointF 19,46),(New-Object Drawing.PointF 32,18),(New-Object Drawing.PointF 45,46)));$g.FillEllipse((New-Object Drawing.SolidBrush $k),27.8,33.8,8.4,8.4);$s=New-Object IO.MemoryStream;$b.Save($s,'Png');,$s.ToArray()}
+$o=New-Object IO.MemoryStream;$w=New-Object IO.BinaryWriter $o;$w.Write([uint16]0);$w.Write([uint16]1);$w.Write([uint16]$pngs.Count);$pos=6+16*$pngs.Count;$i=0
+foreach($n in 16,24,32,48,64,256){$w.Write([byte]($n%256));$w.Write([byte]($n%256));$w.Write([uint16]0);$w.Write([uint16]1);$w.Write([uint16]32);$w.Write([uint32]$pngs[$i].Length);$w.Write([uint32]$pos);$pos+=$pngs[$i].Length;$i++}
+foreach($x in $pngs){$w.Write([byte[]]$x)};[IO.File]::WriteAllBytes("$d\atlas.ico",$o.ToArray())
+& C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /platform:x64 /optimize "/win32icon:$d\atlas.ico" "/out:$d\ATLAS.exe" "/reference:$d\Microsoft.Web.WebView2.Core.dll" "/reference:$d\Microsoft.Web.WebView2.WinForms.dll" "$d\Atlas.cs"
+exit $LASTEXITCODE

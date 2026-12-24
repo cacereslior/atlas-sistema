@@ -1,0 +1,48 @@
+// Historial numerado. Cada cambio es una línea; el estado se reconstruye leyéndolas en orden.
+import fs from 'node:fs'; import path from 'node:path';
+export class Historial {
+  constructor(dir) {
+    fs.mkdirSync(dir, { recursive: true }); this.f = path.join(dir, 'eventos.jsonl'); this.ev = []; this.oyentes = new Set();
+    this.mensajes = new Map(); this.permisos = new Map(); this.trabajo = null; this.sesion = null; this.pausa = null; this.usos = new Map(); this.envios = new Map();
+    let b = ''; try { b = fs.readFileSync(this.f, 'utf8'); } catch {}
+    const bien = b.slice(0, b.lastIndexOf('\n') + 1); if (bien.length !== b.length) fs.truncateSync(this.f, Buffer.byteLength(bien)); // línea a medias por un corte de luz
+    for (const l of bien.split('\n').filter(Boolean)) { const e = JSON.parse(l); this.ev.push(e); this.#aplicar(e); }
+    for (const x of this.envios.values()) if (x.estado === 'saliendo') x.estado = 'duda'; // se cortó sin saber si salió
+    this.fd = fs.openSync(this.f, 'a');
+  }
+  poner(tipo, d = {}, { firme = false } = {}) {
+    const e = { n: (this.ev.at(-1)?.n ?? 0) + 1, hora: new Date().toISOString(), tipo, ...d };
+    fs.writeSync(this.fd, JSON.stringify(e) + '\n'); if (firme) fs.fsyncSync(this.fd);
+    this.ev.push(e); this.#aplicar(e); for (const f of this.oyentes) f(e); return e;
+  }
+  #aplicar(e) {
+    const m = this.mensajes.get(e.id);
+    if (e.tipo === 'mensaje') this.mensajes.set(e.id, { id: e.id, num: e.num, texto: e.texto, adjuntos: e.adjuntos, trabajo: e.trabajo, estado: 'recibido', decision: e.parar ? 'parar' : e.primero ? 'orden' : null, automatico: !!e.automatico, oculto: !!e.oculto, n: e.n, hora: e.hora, espera: !!e.espera });
+    else if (e.tipo === 'entregado' && m) m.estado = 'entregado';
+    else if (e.tipo === 'quitado' && m) m.estado = 'quitado';
+    else if (e.tipo === 'leido' && m) m.estado = 'leido';
+    else if (e.tipo === 'devuelto' && m) m.estado = m.automatico ? 'descartado' : 'recibido'; // lo que escribió el programa no se repite
+    else if (e.tipo === 'decision') { const x = [...this.mensajes.values()].find((y) => y.num === e.num); if (x) { x.decision = e.decision; x.pendiente = e.decision === 'despues'; } }
+    else if (e.tipo === 'turno_de') { const x = [...this.mensajes.values()].find((y) => y.num === e.num); if (x) { x.pendiente = false; if (this.trabajo) x.trabajo = this.trabajo.id; } }
+    else if (e.tipo === 'trabajo') this.trabajo = { id: e.id, titulo: e.titulo, desde: e.hora };
+    else if (e.tipo === 'fin') { this.trabajo = null; for (const u of this.usos.values()) if (!u.fin) u.fin = true; }
+    else if (e.tipo === 'sesion') { this.sesion = e.id; this.deSesion = e; }
+    else if (e.tipo === 'pausa') this.pausa = { por: e.por, hasta: e.hasta, desde: e.hora };
+    else if (e.tipo === 'sigue') this.pausa = null;
+    else if (e.tipo === 'uso') this.usos.set(e.id, { ...e });
+    else if (e.tipo === 'uso_fin') { const u = this.usos.get(e.id); if (u) { u.fin = true; u.bien = e.bien; } const v = this.envios.get(e.id); if (v) v.estado = e.bien ? 'enviado' : e.duda ? 'duda' : 'fallo'; }
+    else if (e.tipo === 'envio') this.envios.set(e.id, { a: e.a, trabajo: e.trabajo, estado: 'saliendo' });
+    else if (e.tipo === 'permiso') this.permisos.set(e.id, { id: e.id, huella: e.huella, ...(e.aparte && { aparte: true, tool: e.tool, input: e.input }) });
+    else if (e.tipo === 'permiso_fin') this.permisos.delete(e.id);
+  }
+  num() { return Math.max(0, ...[...this.mensajes.values()].map((m) => m.num)) + 1; }
+  sinLeer() { return [...this.mensajes.values()].filter((m) => ['recibido', 'entregado'].includes(m.estado) && !m.automatico); }
+  // lo que todavía no se le entregó a Claude, en orden
+  porEntregar() { return [...this.mensajes.values()].filter((m) => m.estado === 'recibido' && (!m.automatico || m.espera)); }
+  esperaTurno() { return !this.trabajo ? null : this.pausa ? (this.pausa.por === 'turno' ? this.pausa.desde : null) : this.porEntregar()[0]?.hora ?? null; }
+  sinDecidir() { return [...this.mensajes.values()].filter((m) => m.estado === 'leido' && !m.decision && !m.automatico); }
+  paraDespues() { return [...this.mensajes.values()].filter((m) => m.pendiente); }
+  // lo que Lior pidió en este trabajo, en orden: con esto se mide qué cubre su orden
+  deLaOrden() { return this.trabajo ? [...this.mensajes.values()].filter((m) => m.trabajo === this.trabajo.id && !m.automatico && !m.oculto && ['orden', 'sumar', 'cambiar', 'despues'].includes(m.decision) && !m.pendiente) : []; }
+  sumados() { return this.trabajo ? [...this.mensajes.values()].filter((m) => m.trabajo === this.trabajo.id && ['sumar', 'cambiar'].includes(m.decision)) : []; }
+}

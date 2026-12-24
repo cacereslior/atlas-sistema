@@ -1,0 +1,6 @@
+// 4.33: abre con una COPIA de tu historial de ensayo y comprueba que General lo conserva. No escribe a Claude. Uso: node pruebas/historial.mjs <eventos.jsonl>
+import fs from 'node:fs'; import path from 'node:path'; import { preparar, Aparato, ver, cerrarPrueba, esp } from './cliente.mjs';
+const viejo = fs.readFileSync(process.argv[2], 'utf8'), m = preparar('historial', 8882), f = path.join(m.datos, 'eventos.jsonl'); fs.mkdirSync(m.datos, { recursive: true }); fs.writeFileSync(f, viejo);
+await m.abrir(); const yo = new Aparato(m); const r = await yo.registrar(); await esp(800); const ahora = fs.readFileSync(f, 'utf8'), l = viejo.split('\n').filter(Boolean).map((x) => JSON.parse(x));
+ver('entra', !r.error, r.error); ver('4.33 el historial anterior sigue completo y en orden', ahora.startsWith(viejo), `${l.length} anotaciones, ${l.filter((x) => x.tipo === 'mensaje' && !x.automatico).length} mensajes`);
+const c = await yo.api('chats'); ver('está en General y no hay chats inventados', c.chats.length === 1 && c.chats[0].id === 'general', c.chats.map((x) => x.titulo).join()); m.matar(); await esp(300); if (/ensayos/.test(m.base)) fs.rmSync(m.base, { recursive: true, force: true }); cerrarPrueba();
