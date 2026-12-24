@@ -12,27 +12,30 @@ export const MAX_RELANZOS = 3;
 const GRACIA_CUOTA = 10; // Claude Code también continúa solo tras el reinicio; el vigilante solo entra si no lo hizo
 
 // Decide sin tocar nada. quieta: está abierta pero nadie trabaja en ella.
-// hilo: la conversación es de la app de Claude; { app: está abierta, enlace: se puede volver al hilo exacto, espera: darle tiempo }
+// hilo: la conversación es de la app de Claude; { app: está abierta, enlace: se le puede escribir por la nube, puede: abrir la app ahora, alEncender: aún no se abrió desde que encendió la PC, enviado: ya se le escribió, espera }
 export function decidir({ m, viva, hechos = 0, reaperturas = 0, hilo = null, quieta = false, ahora = Date.now() }) {
   if (!m || CERRADOS.includes(m.estado)) return { accion: 'nada', motivo: m ? `misión ${m.estado}` : 'sin misión activa' };
   const paso = (x) => x && ahora > Date.parse(x) + GRACIA_CUOTA * MIN;
   const paraLior = (motivo) => { // aquí le toca hablar a Lior: solo hace falta que pueda escribir
     if (viva) return { accion: 'nada', motivo: 'la conversación está abierta' };
-    if (hilo) return hilo.app ? { accion: 'nada', motivo: 'la app recibe la respuesta de Lior en el hilo' } : reaperturas >= MAX_RELANZOS ? { accion: 'nada', motivo: 'la app se cerró varias veces; espero' } : { accion: 'abrir_app', motivo: 'la app de Claude está cerrada y la misión vive en un hilo' };
+    if (hilo) return !hilo.app && hilo.alEncender ? { accion: 'abrir_app', motivo: 'la PC se encendió y Lior debe poder responder en el hilo' } : { accion: 'nada', motivo: hilo.app ? 'la app recibe la respuesta de Lior en el hilo' : 'la app está cerrada; no la abro otra vez' };
     return reaperturas >= MAX_RELANZOS ? { accion: 'nada', motivo: 'se abrió tres veces en media hora y se cerró; espero' } : { accion: 'reabrir', motivo };
   };
-  if (m.estado === 'pausada' && m.pausa_cuota) return paso(m.pausa_cuota) ? { accion: 'continuar_cuota', motivo: 'la cuota ya se reinició' } : paraLior('para que Lior pueda escribir mientras espera la cuota');
+  // Para seguir en un hilo, primero hace falta la app
+  const faltaApp = !viva && hilo && !hilo.app && (hilo.puede ? { accion: 'abrir_app', motivo: 'la app de Claude está cerrada y la misión vive en un hilo' } : { accion: 'nada', motivo: 'la app está cerrada y ya la abrí hace poco; espero' });
+  if (m.estado === 'pausada' && m.pausa_cuota) return paso(m.pausa_cuota) ? faltaApp || { accion: 'continuar_cuota', motivo: 'la cuota ya se reinició' } : paraLior('para que Lior pueda escribir mientras espera la cuota');
   if (!ACTIVOS.includes(m.estado)) return paraLior(`misión ${m.estado}: solo para que Lior pueda responder`);
-  if (m.limite && !m.limite.usado) return paso(m.limite.reinicio) ? { accion: 'continuar_limite', motivo: 'la cuota se acabó de golpe y ya se reinició' } : { accion: 'nada', motivo: 'límite de cuota: espera el reinicio' };
+  if (m.limite && !m.limite.usado) return paso(m.limite.reinicio) ? faltaApp || { accion: 'continuar_limite', motivo: 'la cuota se acabó de golpe y ya se reinició' } : { accion: 'nada', motivo: 'límite de cuota: espera el reinicio' };
+  if (faltaApp) return faltaApp;
+  if (!viva && hilo?.enviado) return { accion: 'nada', motivo: 'ya le escribí al hilo: le doy tiempo' };
   if (viva && !quieta) return { accion: 'nada', motivo: 'la conversación está abierta' };
   const sinAvance = hechos > (m.hechos_al_relanzar ?? -1) ? 0 : m.relanzamientos || 0;
   // Reabrir y pedirle seguir son un solo intento
   if (viva && m.por_despertar) return { accion: 'despertar', intento: Math.max(1, m.relanzamientos || 1), motivo: 'ya está abierta: falta pedirle que siga' };
   if (sinAvance >= MAX_RELANZOS) return { accion: 'bloquear', motivo: `se le pidió seguir ${MAX_RELANZOS} veces sin avanzar` };
   if (viva) return { accion: 'despertar', intento: sinAvance + 1, motivo: 'está abierta pero quieta a mitad del trabajo' };
-  if (hilo?.enlace && sinAvance < MAX_RELANZOS - 1) return { accion: 'abrir_hilo', intento: sinAvance + 1, motivo: 'se cerró a mitad del trabajo: vuelvo al mismo hilo' };
-  if (hilo && !hilo.enlace && !hilo.app) return { accion: 'abrir_app', motivo: 'la app de Claude está cerrada y la misión vive en un hilo' };
-  if (hilo && !hilo.enlace && hilo.espera) return { accion: 'nada', motivo: 'doy tiempo a la app para recuperar el hilo' };
+  if (hilo?.enlace) return { accion: 'escribir_hilo', intento: sinAvance + 1, motivo: 'se cerró a mitad del trabajo: le escribo al mismo hilo' };
+  if (hilo?.espera) return { accion: 'nada', motivo: 'doy tiempo a la app para recuperar el hilo' };
   return { accion: 'reabrir', intento: sinAvance + 1, motivo: 'se cerró a mitad del trabajo' };
 }
 
@@ -101,20 +104,27 @@ export async function vigilar(x) {
     const suya = suyas.find((s) => s.entrypoint !== 'cli') || suyas[0];
     // Si la app recuperó el hilo, sobra la ventana que abrió el vigilante: nunca dos en la misma misión. Si está ocupada, espera a que termine
     if (activo && suya && suya.entrypoint !== 'cli') for (const s of suyas.filter((y) => y.entrypoint === 'cli' && y.status === 'idle' && v.ventana === y.sessionId)) { spawnSync('taskkill', ['/PID', String(s.pid), '/T', '/F'], { windowsHide: true }); v.ventana = null; linea('Cierro la ventana de más: la app recuperó el hilo.', true); }
-    v.hilos = v.hilos || {}; // qué hilo de la app corresponde a cada conversación
-    for (const s of abiertas) if (/^local_[\w-]+$/.test(s.hostSessionId || '')) v.hilos[s.sessionId] = s.hostSessionId;
+    v.hilos = v.hilos || {}; // dirección en la nube del hilo de cada conversación: un mensaje ahí lo despierta sin abrir nada en la pantalla
+    for (const s of abiertas) if (s.entrypoint !== 'cli' && /^session_\w+$/.test(s.bridgeSessionId || '')) v.hilos[s.sessionId] = s.bridgeSessionId;
     if (suya) { v.entrada = { id: suya.sessionId, de: suya.entrypoint }; v.cerrada = null; } else if (m && v.cerrada?.id !== m.session_id) v.cerrada = { id: m.session_id, desde: t };
-    const enlace = m && v.hilos[m.session_id];
+    const enlace = m && /^session_/.test(v.hilos[m.session_id] || '') ? v.hilos[m.session_id] : null, arranque = t - (x.encendida ?? os.uptime()) * 1e3;
     const entrada = v.entrada?.id === m?.session_id ? v.entrada?.de : m && x.entrada(m.session_id);
-    const hilo = m && !suya && !CERRADOS.includes(m.estado) && (enlace || (entrada && entrada !== 'cli')) ? { app: x.app ?? appAbierta(), enlace, espera: t - Math.max(v.cerrada.desde + 90e3, (v.app || 0) + 210e3) < 0 } : null;
+    const hilo = m && !suya && !CERRADOS.includes(m.estado) && (enlace || (entrada && entrada !== 'cli')) ? { app: x.app ?? appAbierta(), enlace, puede: t - (v.app || 0) > 30 * MIN || (v.app || 0) < arranque, alEncender: (v.app || 0) < arranque, enviado: t - (v.nube || 0) < 3 * MIN, espera: t - Math.max(v.cerrada.desde + 90e3, (v.app || 0) + 210e3) < 0 } : null;
     // 3. cuota: solo mientras trabaja, y más seguido cuando está alta
     const CUOTA = path.join(x.MISIONES, 'cuota.json'), q = x.leerJson(CUOTA);
-    if (red && m && (ACTIVOS.includes(m.estado) && (suya || m.limite)) && t - Date.parse(q?.leida || 0) > (q?.pct >= 80 ? 3 : 9) * MIN) {
+    if (red && m && ((ACTIVOS.includes(m.estado) && (suya || m.limite)) || m.pausa_cuota) && t - Date.parse(q?.leida || 0) > (q?.pct >= 80 ? 3 : 9) * MIN) {
       const r = x.usage ? x.usage() : spawnSync('claude', ['-p', '/usage', '--output-format', 'json', '--no-session-persistence'], { cwd: os.tmpdir(), env: limpio(), encoding: 'utf8', windowsHide: true, timeout: 60000, input: '' }).stdout;
       let l = null; try { l = leerCuota(JSON.parse(r).result, t); } catch {}
       if (l) { x.escribirJson(CUOTA, l); linea(`Cuota: ${l.pct} % (${l.ventana}).`); } else linea('No pude leer la cuota.');
     }
     if (m?.limite && !m.limite.reinicio) { const k = x.leerJson(CUOTA); if (k?.pct >= 94) { x.modificar(m.id, (n) => { if (n.limite) { n.limite.reinicio = k.reinicio; x.guardar(n, 'limite_con_hora', { reinicio: k.reinicio }); } }); m.limite.reinicio = k.reinicio; } }
+    // Si la cuota bajó antes de lo previsto (Lior usó un reinicio), no se espera hasta la hora anotada
+    const k = x.leerJson(CUOTA), espera = m?.pausa_cuota || (!m?.limite?.usado && m?.limite?.reinicio);
+    if (activo && espera && Date.parse(espera) > t && k && t - Date.parse(k.leida) < 5e3 && Math.max(k.cinco ?? 0, k.semana ?? 0) < 90) {
+      const ya = new Date(t).toISOString();
+      x.modificar(m.id, (n) => { if (n.pausa_cuota) n.pausa_cuota = ya; else if (n.limite) n.limite.reinicio = ya; x.guardar(n, 'cuota_libre_antes', { pct: k.pct }); });
+      linea(`La cuota bajó a ${k.pct} % antes de lo previsto: sigo en unos minutos.`);
+    }
     // 4. la misión
     v.aperturas = (v.aperturas || []).filter((y) => t - y < 30 * MIN);
     const hechos = m ? x.contarHechos(m.id) : 0;
@@ -123,22 +133,19 @@ export async function vigilar(x) {
     if (d.accion.startsWith('continuar') && suya?.status === 'busy') d = { accion: 'nada', motivo: 'ya está trabajando' };
     // Una ventana detenida en el aviso de límite no lee mensajes: se cierra y se abre de nuevo. Una conversación de la app nunca se cierra desde aquí
     if (d.accion.startsWith('continuar') && suya?.entrypoint === 'cli' && suya.status !== 'idle') d.cerrar = true;
-    // Sin misión solo hace falta que la app esté abierta después de encender la PC; si Lior la cierra, se respeta
-    const arranque = Math.round((t - (x.encendida ?? os.uptime()) * 1e3) / 6e4);
-    if (!m && !abiertas.length && !reciente && Math.abs((v.arranque || 0) - arranque) > 2) { v.arranque = arranque; if (!(x.app ?? appAbierta())) d = { accion: 'abrir_app', motivo: 'la PC se encendió y la app de Claude está cerrada' }; }
     const aviso = v.aviso && abiertas.find((s) => s.entrypoint === 'cli' && s.status === 'idle' && s.sessionId !== m?.session_id && s.startedAt >= v.aviso.desde - 5e3);
     if (aviso && activo && red) { const r = x.escribir(aviso, v.aviso.texto); linea(r ? `No pude pedir el aviso: ${r}` : 'Pedí que avisen a Lior.', true); if (!r) v.aviso = null; }
     if (!red && !['nada', 'bloquear'].includes(d.accion)) d = { accion: 'nada', motivo: 'espero internet' };
     linea(`${m ? `"${m.titulo}" ${m.estado}. ` : ''}${d.accion}: ${d.motivo}`, activo && d.accion !== 'nada');
     if (activo && d.accion !== 'nada') {
-      if (d.accion === 'abrir_app') { v.app = t; v.abrio = t; v.aperturas.push(t); x.abrirApp(); }
+      if (d.accion === 'abrir_app') { v.app = t; v.abrio = t; x.abrirApp(); }
       else if (d.accion === 'bloquear') {
         x.modificar(m.id, (n) => { n.debe_avisar = false; n.por_despertar = false; x.pasar(n, 'bloqueada', `El vigilante le pidió seguir ${MAX_RELANZOS} veces sin avance. Hay que revisar qué pasa.`); });
         // El aviso sale de una conversación nueva, porque la de la misión no respondió. Se le escribe en la siguiente revisión
         v.aviso = { desde: t, texto: `[VIGILANTE] La misión "${m.titulo}" se detuvo: le pedí seguir ${MAX_RELANZOS} veces y no avanzó. Haz solo esto: avisa a Lior con PushNotification en una frase sencilla y termina. No trabajes en la misión.` };
         v.abrio = t; x.abrir(null);
       } else {
-        const trabaja = d.accion !== 'reabrir' || !!d.intento, escribe = !!suya && !d.cerrar;
+        const trabaja = d.accion !== 'reabrir' || !!d.intento, nube = !suya && trabaja && hilo?.enlace, escribe = nube || (!!suya && !d.cerrar);
         const mensaje = !trabaja ? null : x.modificar(m.id, (n) => { // el candado de las misiones asegura que se continúe una sola vez
           if (d.accion === 'continuar_cuota') { if (n.estado !== 'pausada' || !n.pausa_cuota) return null; n.pausa_cuota = null; x.pasar(n, n.estado_previo || 'trabajando', 'La cuota se reinició.'); }
           if (d.accion === 'continuar_limite') { if (!n.limite || n.limite.usado) return null; n.limite.usado = true; }
@@ -149,12 +156,12 @@ export async function vigilar(x) {
         if (trabaja && !mensaje) { x.escribirJson(F, v); return 'Ya se había continuado.'; }
         v.abrio = t;
         if (escribe) {
-          const r = x.escribir(suya, mensaje); linea(r ? `No pude escribirle: ${r}` : 'Le pedí seguir.', true);
+          if (nube) v.nube = t;
+          const r = x.escribir(nube ? { nube } : suya, mensaje); linea(r ? `No pude escribirle: ${r}` : nube ? 'Le escribí al hilo.' : 'Le pedí seguir.', true);
         } else { // se abre sin mensaje: escrito al abrir se vería como de Lior. En la siguiente revisión se le escribe
           if (d.cerrar) spawnSync('taskkill', ['/PID', String(suya.pid), '/T', '/F'], { windowsHide: true });
           v.aperturas.push(t);
-          if (hilo?.enlace && d.accion !== 'reabrir') x.abrirHilo(hilo.enlace);
-          else { v.ventana = m.session_id; x.abrir(m.session_id); }
+          v.ventana = m.session_id; x.abrir(m.session_id);
         }
       }
     }
@@ -163,16 +170,14 @@ export async function vigilar(x) {
   } finally { fs.rmSync(CANDADO, { force: true }); }
 }
 
-// Le escribe a una conversación abierta. Va como mensaje de otra conversación: nunca cuenta como Lior.
+// Le escribe a una conversación abierta en esta PC, o a un hilo por la nube. Va como mensaje de otra conversación: nunca cuenta como Lior.
 // Usa un Claude pequeño, sin herramientas ni memoria, que entrega el texto y termina (una milésima de dólar de cuota).
 export function escribirA(s, mensaje) {
-  const r = spawnSync('claude', ['-p', '--model', 'haiku', '--no-session-persistence', '--output-format', 'json', '--tools', 'SendMessage', '--allowedTools', 'SendMessage', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--system-prompt', 'Entregas un aviso entre conversaciones de esta PC. Usa SendMessage una sola vez con el texto exacto, sin cambiar nada. Contesta solo ENTREGADO, o el error.'],
-    { cwd: os.tmpdir(), env: limpio(), encoding: 'utf8', windowsHide: true, timeout: 60000, input: `to="uds:${s.messagingSocketPath}"\nmensaje:\n${mensaje}` });
+  const r = spawnSync('claude', ['-p', '--model', 'haiku', '--no-session-persistence', '--output-format', 'json', '--tools', 'SendMessage', '--allowedTools', 'SendMessage', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--system-prompt', 'Entregas un aviso entre conversaciones de esta PC. Usa SendMessage una sola vez con el texto exacto, sin cambiar nada. Contesta solo ENTREGADO si el resultado dice success true; si no, el error.'],
+    { cwd: os.tmpdir(), env: limpio(), encoding: 'utf8', windowsHide: true, timeout: 60000, input: `to="${s.nube || `uds:${s.messagingSocketPath}`}"\nsummary: Aviso del vigilante\nmensaje:\n${mensaje}` });
   try { const j = JSON.parse(r.stdout); return !j.is_error && /ENTREGADO/.test(j.result) ? null : String(j.result).slice(0, 200); } catch { return String(r.stderr || r.error || 'sin respuesta').slice(0, 200); }
 }
 
-// Abre en la app de Claude el hilo exacto, y también la app si estaba cerrada
-export const abrirHilo = (id) => { if (/^local_[\w-]+$/.test(id)) spawnSync('explorer.exe', [`claude://claude.ai/epitaxy/${id}`], { windowsHide: true, timeout: 15000 }); };
 
 // Abre una ventana minimizada de ATLAS con control remoto. "start" exige el título entre comillas de verdad.
 export function abrirVentana(sistema, id) {

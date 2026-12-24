@@ -231,10 +231,9 @@ try {
   ver('lee la cuota y elige la ventana que frena', q.pct === 95 && q.ventana === 'semanal' && q.reinicio === '2026-12-27T02:00:00.000Z' && q.cinco === 80);
   const dato = () => JSON.parse(fs.readFileSync(E)), sen = (id) => path.join(M, id, 'senales.jsonl');
   // una conversación que lleva min minutos abierta y quieta
-  const quieta = (min, o = {}) => viva({ status: 'idle', startedAt: Date.now() - min * 60e3, statusUpdatedAt: Date.now() - min * 60e3, ...o }), HILO = 'local_abc-1', deApp = { entrypoint: 'claude-desktop', hostSessionId: HILO };
+  const quieta = (min, o = {}) => viva({ status: 'idle', startedAt: Date.now() - min * 60e3, statusUpdatedAt: Date.now() - min * 60e3, ...o }), HILO = 'session_abc1', deApp = { entrypoint: 'claude-desktop', bridgeSessionId: HILO }, luego = () => { const w = lee('vigilante.json'); w.nube = 1; pon('vigilante.json', w); };
   const viejo = () => fs.existsSync(sen(id)) && fs.utimesSync(sen(id), new Date(Date.now() - 9e5), new Date(Date.now() - 9e5));
-  fs.mkdirSync(M, { recursive: true }); pon('vigilante.json', { modo: 'registro' }); let x = tick({ app: false, encendida: 60 }); ver('en modo registro no abre nada', !dato().app_abierta && x.t.includes('Solo registro. abrir_app')); pon('vigilante.json', { modo: 'activo' });
-  tick({ app: false, encendida: 60 }); ver('al encender la PC abre la app', dato().app_abierta === true); tick({ app: false, encendida: 60 }); ver('si Lior la cierra, se respeta', !dato().app_abierta);
+  fs.mkdirSync(M, { recursive: true }); pon('vigilante.json', { modo: 'activo' }); let x = tick({ app: false, encendida: 60 }); ver('sin misión no abre nada, ni al encender la PC', !dato().app_abierta && !x.abrio.length);
   crear('Vigilada'); const id = act().mision; ver('abierta: no hace nada', !tick({ abiertas: viva() }).abrio.length);
   x = tick(); ver('3.8 cerrada a mitad: la reabre sin poner ningún mensaje', x.abrio[0]?.id === S && !x.abrio[0].mensaje);
   viejo(); tick({ abiertas: quieta(1) }); const aviso = dato().escribio; ver('3.8 y en la siguiente revisión le pide seguir, como mensaje automático', aviso?.startsWith('[VIGILANTE] Mensaje automático, no es de Lior') && mis().relanzamientos === 1);
@@ -251,18 +250,23 @@ try {
   // cuota
   fs.rmSync(path.join(M, 'cuota.json'), { force: true }); lior('sigue'); const uso95 = `Current session: 95% used · 4h of 5h · resets ${new Date(Date.now() + 30 * 60e3 - 5 * 36e5).toUTCString().replace(/^\w+, (\d+) (\w+) \d+ (\d+):(\d+).*/, (_, d, m, h, i) => `${m} ${+d}, ${h % 12 || 12}:${i}${h > 11 ? 'pm' : 'am'}`)} (America/Guayaquil)`;
   tick({ abiertas: viva(), usage: uso95 }); ver('lee la cuota mientras trabaja', lee('cuota.json').pct === 95); a('pausa-cuota'); ver('espera el reinicio', mis().estado === 'pausada' && !tick({ abiertas: viva() }).abrio.length);
+  { const f = path.join(M, 'cuota.json'), c = lee('cuota.json'), antes = mis().pausa_cuota; pon('cuota.json', { ...c, leida: en(-20) }); tick({ abiertas: viva(), usage: uso95 }); ver('sigue alta: conserva la hora', mis().pausa_cuota === antes);
+    pon('cuota.json', { ...c, leida: en(-20) }); tick({ abiertas: viva(), usage: uso95.replace('95%', '2%') }); ver('si Lior usa un reinicio de cuota, no espera a la hora anotada', mis().estado === 'pausada' && Date.parse(mis().pausa_cuota) <= Date.now()); }
   const m1 = mis(); const d1 = (o, y = {}) => decidir({ m: { ...m1, ...o }, viva: null, ...y }).accion;
   ver('3.12 después del reinicio continúa', d1({ pausa_cuota: en(-11) }) === 'continuar_cuota' && d1({ estado: 'trabajando', limite: { reinicio: en(-11) } }) === 'continuar_limite' && d1({ estado: 'trabajando', limite: { reinicio: en(-5) } }) === 'nada');
   ver('3.12 una sola vez', d1({ estado: 'trabajando', limite: { reinicio: en(-11), usado: true } }, { viva: {} }) === 'nada');
   ver('una pausa de Lior no se continúa', d1({ pausa_cuota: null }) === 'reabrir'); ver('por revisar y en espera: solo reabre', d1({ estado: 'por_revisar' }) === 'reabrir' && d1({ estado: 'esperando_lior' }) === 'reabrir');
   // 3.9: un hilo del proyecto vuelve siempre al mismo hilo
-  mensaje('reanuda'); a('reanudar'); pon('vigilante.json', { modo: 'activo' }); tick({ abiertas: quieta(0, deApp) }); viejo(); x = tick({ app: false }); ver('3.9 tras reiniciar abre el hilo exacto, no una ventana', dato().hilo === HILO && !x.abrio.length);
+  mensaje('reanuda'); a('reanudar'); pon('vigilante.json', { modo: 'registro' }); tick({ abiertas: quieta(0, deApp) }); viejo(); x = tick({ app: false }); ver('en modo registro no abre nada', !dato().app_abierta && x.t.includes('Solo registro. abrir_app')); { const w = lee('vigilante.json'); w.modo = 'activo'; pon('vigilante.json', w); }
+  tick({ app: false }); ver('3.9 trabajo a medias y app cerrada: abre la app', dato().app_abierta === true && !dato().escribio); tick({ app: false }); ver('y no la abre una y otra vez', !dato().app_abierta);
+  viejo(); x = tick({ app: true }); ver('3.9 le escribe al mismo hilo por la nube, sin abrir nada', dato().hilo === HILO && dato().escribio?.startsWith('[VIGILANTE] Mensaje automático') && !x.abrio.length && !dato().app_abierta && mis().relanzamientos === 1); tick({ app: true }); ver('3.9 le da tiempo antes de insistir', !dato().escribio);
   viejo(); tick({ abiertas: quieta(0.1, deApp) }); ver('3.9 recién abierto: espera', !dato().escribio); viejo(); tick({ abiertas: quieta(1, { ...deApp, status: 'busy' }) }); ver('3.9 ocupado: no interrumpe', !dato().escribio);
-  viejo(); tick({ abiertas: quieta(1, deApp) }); ver('3.9 y le pide seguir ahí mismo, como un solo intento', dato().escribio?.startsWith('[VIGILANTE]') && mis().debe_avisar && mis().relanzamientos === 1);
+  ver('3.9 el aviso queda pendiente', mis().debe_avisar && !mis().por_despertar);
   ver('3.9 avisa a Lior antes de seguir', pre('Bash', { command: 'npm test' }).d === 'deny' && pre('Bash', { command: `${cam} estado` }).d !== 'deny' && pre('PushNotification', { message: 'sigo' }).d !== 'deny' && pre('Bash', { command: 'npm test' }).d !== 'deny');
-  viejo(); tick({ app: true }); const h2 = dato().hilo; x = tick({ app: true }); ver('3.9 si el hilo no vuelve en dos intentos, usa una ventana', h2 === HILO && x.abrio[0]?.id === S);
+  viejo(); luego(); x = tick({ app: true }); const u = x.abrio.length; luego(); x = tick({ app: true }); ver('3.9 insiste en el hilo, nunca en otra ventana', !u && !x.abrio.length && dato().hilo === HILO && mis().relanzamientos === 3); luego();
   x = tick({ app: true }); ver('3.9 y después se detiene', mis().estado === 'bloqueada' && x.abrio[0]?.id === null);
-  lior('sigue'); a('preguntar', 'algo'); x = tick({ app: true }); ver('hilo que espera a Lior: no abre nada', !x.abrio.length && !dato().hilo);
+  lior('sigue'); a('preguntar', 'algo'); luego(); x = tick({ app: true }); ver('hilo que espera a Lior: no abre nada ni le escribe', !x.abrio.length && !dato().hilo && !dato().escribio); tick({ app: false }); ver('si Lior cierra la app, se respeta', !dato().app_abierta);
+  { const w = lee('vigilante.json'); w.app = Date.now() - 3600e3; pon('vigilante.json', w); } tick({ app: false, encendida: 60 }); const una = dato().app_abierta; tick({ app: false, encendida: 60 }); ver('tras encender la PC la abre una sola vez para que Lior responda', una === true && !dato().app_abierta);
   a('cancelar'); pon('vigilante.json', { modo: 'activo' }); x = tick(); ver('3.11 una cancelada no vuelve', !x.abrio.length && !dato().hilo && mis(id).estado === 'cancelada');
   fs.writeFileSync(path.join(C, '02-Proyectos', 'nueva.md'), 'cambio'); pon('vigilante.json', { modo: 'activo' }); tick({ abiertas: viva() }); ver('3.16 respalda el Cerebro solo', git('-C', path.join(R, 'remoto.git'), 'log', '--oneline').stdout.includes('Respaldo automático'));
   pon('.vigilante', { pid: process.pid, inicio: Date.now() }); ver('no corren dos a la vez', a('vigilar', '--ensayo', E).t.includes('en marcha'));

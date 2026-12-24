@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
-import { vigilar, abrirApp, abrirHilo, abrirVentana, escribirA } from './vigilante.mjs';
+import { vigilar, abrirApp, abrirVentana, escribirA } from './vigilante.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -615,9 +615,9 @@ const ORDENES = {
 
   // Espera el reinicio dentro de la misma conversación, en segundo plano. Al terminar, Claude Code la despierta.
   async 'esperar-cuota'(op) {
-    const id = misionActiva(op), hasta = Date.parse(cargar(id).pausa_cuota || 0) + 3 * 60e3;
+    const id = misionActiva(op), fin = () => Date.parse(cargar(id).pausa_cuota || 0) + 3 * 60e3;
     exigir(cargar(id).pausa_cuota, 'La misión no está pausada por la cuota.');
-    while (Date.now() < hasta) { await new Promise((ok) => setTimeout(ok, Math.min(30000, hasta - Date.now()))); if (!cargar(id).pausa_cuota) return 'La pausa ya terminó por otra vía. No hagas nada.'; }
+    while (Date.now() < fin()) { await new Promise((ok) => setTimeout(ok, Math.min(30000, Math.max(0, fin() - Date.now())))); if (!cargar(id).pausa_cuota) return 'La pausa ya terminó por otra vía. No hagas nada.'; }
     return modificar(id, (m) => {
       if (m.estado !== 'pausada' || !m.pausa_cuota) return 'La pausa ya terminó por otra vía. No hagas nada.';
       m.pausa_cuota = null;
@@ -629,7 +629,7 @@ const ORDENES = {
   // --ensayo <archivo>: usa conversaciones y cuota de mentira y anota qué abriría, para las pruebas
   async vigilar(op) {
     const e = op.ensayo && leerJson(op.ensayo);
-    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, encendida: e.encendida ?? 9e6, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrirHilo: (h) => (e ? escribirJson(op.ensayo, { ...e, hilo: h }) : abrirHilo(h)), abrir: (id) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id }] }) : abrirVentana(path.dirname(PROGRAMA), id)) });
+    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, encendida: e.encendida ?? 9e6, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t, hilo: s.nube }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id }] }) : abrirVentana(path.dirname(PROGRAMA), id)) });
   },
   vigilante(op) {
     const f = path.join(MISIONES, 'vigilante.json'), que = op._[0] || 'estado', v = leerJson(f) || { modo: 'registro' };
