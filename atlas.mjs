@@ -567,6 +567,38 @@ function ordenAtlas(comando) {
   return norma(p) === norma(PROGRAMA) ? m[4] : null;
 }
 
+// Borrados en la terminal. Devuelve null si no hay o si todo queda dentro de la carpeta temporal de la
+// conversación; si no, la lista de lo que se borraría. Ante la duda, pregunta.
+function borrados(comando, cwd, temporal) {
+  const c = String(comando || '');
+  const valores = {};
+  for (const [, k, v] of c.matchAll(/(?:^|[\s;&(])\$?([A-Za-z_]\w*)\s*=\s*("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)/g)) (valores[k] ??= []).push(v.replace(/^["']|["']$/g, ''));
+  const real = (p) => { let b = p, resto = ''; while (!fs.existsSync(b)) { const q = path.dirname(b); if (q === b) return p; resto = path.join(path.basename(b), resto); b = q; } return path.join(fs.realpathSync.native(b), resto); };
+  const lista = [];
+  for (const [, , verbo, cola] of c.matchAll(/(^|[\s;&|({"'`])(rm|rmdir|rd|del|erase|Remove-Item|ri)(?:\.exe)?\s+([^;&|\n)]*)/gi)) {
+    const partes = (cola.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).filter((x) => !/^\d*[<>]/.test(x));
+    const v = verbo.toLowerCase();
+    const opciones = partes.filter((x) => /^-/.test(x) || /^\/[a-z]$/i.test(x)).join(' ');
+    if (v === 'rm' && !/-\w*[rf]|--recursive|--force/i.test(opciones)) continue;
+    if (['del', 'erase'].includes(v) && !/\/s|-r|-f/i.test(opciones)) continue;
+    for (const x of partes.filter((y) => !/^-/.test(y) && !/^\/[a-z]$/i.test(y))) {
+      let p = x.replace(/["']/g, ''), seguro = !x.includes("'") || !x.includes('$');
+      p = p.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (todo, k) => (valores[k]?.length === 1 ? valores[k][0] : todo));
+      if (/[$`(]/.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p) || /^~/.test(p)) seguro = false;
+      if (/^\/[a-z]\//i.test(p)) p = `${p[1]}:${p.slice(2)}`;
+      const absoluta = /^[a-z]:[\\/]/i.test(p);
+      if (!absoluta && /(^|[\s;&|(])(cd|pushd|Set-Location|sl)\s/i.test(c)) seguro = false;
+      const f = seguro ? path.resolve(cwd || RAIZ, p) : null;
+      if (f && temporal && norma(f) !== norma(temporal)) {
+        const t = real(path.resolve(temporal)), q = real(f.replace(/[\\/][^\\/]*[*?].*$/, ''));
+        if (dentro(q, t) && (norma(q) !== norma(t) || /[*?]/.test(p))) continue;
+      }
+      lista.push(p);
+    }
+  }
+  return lista.length ? [...new Set(lista)].join(', ').slice(0, 300) : null;
+}
+
 const senalesDe = (id) => path.join(carpeta(id), 'senales.jsonl');
 const senal = (id, x) => fs.appendFileSync(senalesDe(id), JSON.stringify(x) + '\n', 'utf8');
 const leerSenales = (id) => { try { return fs.readFileSync(senalesDe(id), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
@@ -627,11 +659,14 @@ const HOOKS = {
     if (TERMINAL.has(e.tool_name) && !orden && /mision\.json|eventos\.jsonl|senales\.jsonl|ACTIVA\.json/i.test(e.tool_input?.command || ''))
       return decidir('deny', 'Los archivos de estado solo los toca el programa. Para verlos usa "estado".');
     if (orden === 'hook') return decidir('deny', '"hook" solo lo llama Claude Code.');
+    const borra = TERMINAL.has(e.tool_name) && !orden ? borrados(e.tool_input?.command, e.cwd, e.scratchpad_dir) : null;
+    const avisoBorrar = `ATLAS quiere BORRAR: ${borra}. Si no quieres, toca Negar y se detendrá.`;
+    if (!mia && borra) return decidir('ask', avisoBorrar);
     if (!mia) return PIDE_PERMISO.has(orden) ? decidir('ask', `Lior decide: ${orden}`) : '';
 
     const id = activa.id;
     const negar = (r) => { senal(id, { t: 'ATLAS_NEGO', id: e.tool_use_id }); return decidir('deny', r); };
-    senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name });
+    senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name, temporal: !!e.scratchpad_dir });
     if (!['terminada', 'cancelada'].includes(activa.estado) && PROHIBIDAS.has(e.tool_name)) return negar('En una misión trabaja un solo Claude y sin tareas programadas.');
     if (orden) {
       if (PIDE_PERMISO.has(orden) || (orden === 'condicion' && activa.estado !== 'borrador')) {
@@ -643,6 +678,10 @@ const HOOKS = {
     if (['esperando_lior', 'pausada', 'cancelada'].includes(activa.estado)) {
       if (['PushNotification', 'ToolSearch'].includes(e.tool_name)) return '';
       return negar(`Misión ${activa.estado}: ${activa.motivo || ''} No hagas nada más. Termina el turno y espera a Lior.`);
+    }
+    if (activa.estado === 'trabajando' && borra) {
+      senal(id, { t: 'PERMISO', id: e.tool_use_id, tool: e.tool_name, que: `borrar ${borra}` });
+      return decidir('ask', avisoBorrar);
     }
     if (activa.estado === 'trabajando') return '';
     if (LECTURA.has(e.tool_name)) return '';
@@ -680,7 +719,7 @@ const HOOKS = {
     const pedidos = lote.filter((x) => x.t === 'PERMISO');
     const no = (e.tool_calls || []).filter((c) => !hecho.has(c.tool_use_id) && !otros.has(c.tool_use_id) && c.tool_name !== 'AskUserQuestion' && pedidos.some((p) => (p.id ? p.id === c.tool_use_id : p.tool === c.tool_name)));
     if (!no.length) return '';
-    const que = no.map(breve).join(' | ').slice(0, 400);
+    const que = no.map((c) => pedidos.find((p) => p.id === c.tool_use_id)?.que || breve(c)).join(' | ').slice(0, 400);
     esperarPorNo(activa.id, que);
     return { continue: false, stopReason: `ATLAS se detuvo: Lior dijo que no a "${que}". Espero tu mensaje para seguir.` };
   },

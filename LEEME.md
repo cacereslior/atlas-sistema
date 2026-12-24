@@ -22,6 +22,7 @@ Cada acción deja una señal al pedir permiso y otra al ejecutarse. Al final de 
 - Protege contra errores, no contra alguien con mala intención: un comando de terminal muy rebuscado podría tocar los archivos de estado. Si pasa, el programa lo detecta y se niega a seguir.
 - Las reglas de permiso comparan el texto del comando y no lo cubren todo.
 - El verificador ejecuta la comprobación, pero no juzga si es buena. Por eso Lior ve las condiciones antes de empezar.
+- Antes de borrar con `rm -r`, `Remove-Item` y similares pregunta siempre, salvo si todo queda dentro de la carpeta temporal de la conversación. Un programa propio que borre archivos por dentro no pasa por esta pregunta.
 - Los comandos de las comprobaciones corren con `cmd.exe`.
 
 ## Deshacer

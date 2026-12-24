@@ -12,10 +12,11 @@ for (const n of ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRe
 const u = (a, x) => [...new Set([...(a || []), ...x])];
 const mis = '//' + path.join(raiz, 'Misiones').replace(/\\/g, '/').replace(/^([A-Z]):/i, (_, d) => d.toLowerCase());
 const gmail = 'mcp__510075ff-09cc-482a-b4dd-e5b723b3d817__';
-const borrar = ['rm -r', 'rm -f', 'rmdir', 'rd /s', 'del /s'].flatMap((c) => [`Bash(${c}*)`, `PowerShell(${c}*)`]);
+// Reglas viejas: ahora los borrados los revisa el hook PreToolUse, que distingue los archivos temporales propios
+const borrar = [...['rm -r', 'rm -f', 'rmdir', 'rd /s', 'del /s'].flatMap((c) => [`Bash(${c}*)`, `PowerShell(${c}*)`]), 'PowerShell(Remove-Item *)'];
 const permissions = {
   ...viejo.permissions,
-  ask: u(viejo.permissions?.ask, [...borrar, 'PowerShell(Remove-Item *)', 'Bash(gh repo create*)', 'Bash(gh repo edit*)', 'Bash(gh repo delete*)', 'PowerShell(gh repo create*)', 'PowerShell(gh repo edit*)', 'PowerShell(gh repo delete*)', `${gmail}send_message`, `${gmail}reply`, `${gmail}forward`, 'PowerShell(Send-MailMessage*)']),
+  ask: u((viejo.permissions?.ask || []).filter((x) => !borrar.includes(x)), ['Bash(gh repo create*)', 'Bash(gh repo edit*)', 'Bash(gh repo delete*)', 'PowerShell(gh repo create*)', 'PowerShell(gh repo edit*)', 'PowerShell(gh repo delete*)', `${gmail}send_message`, `${gmail}reply`, `${gmail}forward`, 'PowerShell(Send-MailMessage*)']),
   deny: u(viejo.permissions?.deny, ['~/.ssh/**', '~/.aws/**', '~/.config/gh/**', '~/.git-credentials', '~/.claude/.credentials.json', '~/AppData/Local/Google/Chrome/User Data/**', '~/AppData/Local/Microsoft/Edge/User Data/**', '~/AppData/Roaming/Mozilla/Firefox/**', '~/AppData/Local/Microsoft/Credentials/**', '~/AppData/Roaming/Microsoft/Credentials/**'].map((x) => `Read(${x})`).concat(['ACTIVA.json', '**/mision.json', '**/eventos.jsonl', '**/senales.jsonl', '**/evidencia/**'].map((x) => `Edit(${mis}/${x})`))),
 };
 fs.mkdirSync(path.dirname(dest), { recursive: true });

@@ -92,6 +92,15 @@ try {
   const pk = pre('Bash', { command: `node "${P}" condicion --texto x --comprobacion y` });
   ver('un no a una orden del programa también detiene', h('PostToolBatch', { tool_calls: [{ tool_name: 'Bash', tool_use_id: pk.id, tool_input: { command: 'condicion' } }] }).continue === false && mis().estado === 'esperando_lior'); lior('sigue');
   for (const m of mis().mensajes_pendientes) a('atender', String(m.n), '--nota', 'hecho');
+  // borrados: solo pasan sin preguntar los de la carpeta temporal propia
+  const tmp = path.join(R, 'tmp', 'scratchpad'); fs.mkdirSync(path.join(tmp, 'rota'), { recursive: true });
+  const tb = '/' + tmp[0].toLowerCase() + tmp.slice(2).replace(/\\/g, '/');
+  const borra = (command, tool_name = 'Bash') => { const r = h('PreToolUse', { tool_name, tool_input: { command }, tool_use_id: `b${++uso}`, scratchpad_dir: tmp }); return r?.hookSpecificOutput?.permissionDecision || 'normal'; };
+  const libres = [`S=${tb}; CAP=x; rm -r "$S/rota"; mkdir "$S/rota"`, `rm -rf ${tb}/rota`, `rm -rf "${tb}/a b" ${tb}/c`, `rm -f ${tb}/*.txt`, 'rm archivo.txt', 'npm run rm-cache', 'echo hola'];
+  const preguntan = [`rm -r /c/ATLAS/Proyectos/borrador-viejo`, `cd /c/x && rm -r y`, 'rm -rf carpeta', `rm -rf ${tb}`, `rm -rf ${tb}/../otra`, `rm -rf ${tb}/rota /c/ATLAS`, `S=${tb}; S=/c; rm -r "$S/rota"`, 'rm -r "$S/rota"', 'S=$(pwd); rm -r "$S/x"', `rm -rf ${tb}/rota; rm -rf /c/ATLAS/Cerebro`, `bash -c "rm -rf /c/x"`, 'rm -rf ~/Documents', `rm -r '$S/rota'`, 'x | xargs rm -rf /c/y'];
+  const psPreg = ['Remove-Item C:\\ATLAS\\Proyectos -Recurse -Force', 'rmdir /s /q C:\\x', '$p = "C:\\x"; Remove-Item $p -Recurse'];
+  const mal = [...libres.filter((c) => borra(c) !== 'normal'), ...preguntan.filter((c) => borra(c) !== 'ask'), ...psPreg.filter((c) => borra(c, 'PowerShell') !== 'ask'), ...[`Remove-Item "${tmp}\\rota" -Recurse`].filter((c) => borra(c, 'PowerShell') !== 'normal')];
+  ver('pregunta antes de borrar, salvo temporales propios', !mal.length || console.log('   ', mal));
   // 2.13 cierre
   a('verificar'); ver('pide la nota del Cerebro', !a('cerrar').ok && parar().reason.includes('nota'));
   nota(); const ce = a('cerrar'); ver('2.13 respaldo subido', ce.t.includes('subido') && git('-C', path.join(R, 'remoto.git'), 'log', '--oneline').stdout.includes('Cierra la misión'));
