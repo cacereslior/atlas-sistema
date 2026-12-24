@@ -5,6 +5,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { leerNuevos, tamano, deWake } from './autoria.mjs';
+import { revisar } from './delicado.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -13,6 +15,11 @@ const PROYECTOS = path.join(RAIZ, 'Proyectos');
 const CEREBRO = path.join(RAIZ, 'Cerebro');
 const ACTIVA = path.join(MISIONES, 'ACTIVA.json');
 const SESIONES = path.join(MISIONES, 'sesiones');
+const CUOTA = path.join(MISIONES, 'cuota.json');
+const CONEXION = path.join(MISIONES, 'conexion.json');
+const LIMITE_CUOTA = 94; // decisión de Lior (D3)
+const MINUTOS_CIERRE = 6; // margen para terminar el paso antes de pausar
+const MINUTOS_GUARDADA = 30; // decisión de Lior (D2)
 const MAX_FALLOS = 3;
 const MAX_CIERRES = 5; // Claude Code corta a las 8 continuaciones seguidas
 
@@ -114,6 +121,7 @@ function pasar(m, estado, motivo = null) {
   m.motivo = motivo;
   m.aviso = null;
   m.cierres_negados = 0;
+  m.cuota_aviso = null;
   guardar(m, 'estado', { desde, a: estado, motivo });
 }
 
@@ -132,10 +140,83 @@ function misionActiva(op) {
   return id;
 }
 const ultimo = (ev, ...tipos) => ev.findLast((e) => tipos.includes(e.tipo))?.n ?? 0;
-function exigirMensajeTras(m, ...tipos) {
+const nuevo = (e) => !e.guardada; // una orden guardada no aprueba nada hasta que Lior la confirme
+function exigirMensajeTras(m, tipos, { copia = false } = {}) {
   const ev = leerEventos(m.id);
-  exigir(ultimo(ev, 'mensaje_lior') > ultimo(ev, ...tipos), 'Falta la respuesta de Lior. Muéstraselo, termina el turno y espera su mensaje.');
+  const corte = ev.findLast((e) => tipos.includes(e.tipo));
+  const directo = ev.some((e) => e.tipo === 'mensaje_lior' && nuevo(e) && e.n > (corte?.n ?? 0));
+  const porCopia = copia && ev.some((e) => e.tipo === 'copia_lior' && Date.parse(e.escrito) > Date.parse(corte?.hora ?? 0));
+  exigir(directo || porCopia, 'Falta la respuesta de Lior. Muéstraselo, termina el turno y espera su mensaje.');
 }
+
+// ---------- mensajes de Lior ----------
+const archivoSesion = (ses) => path.join(SESIONES, `${ses}.json`);
+const leerSesion = (ses) => leerJson(archivoSesion(ses)) || {};
+const OBEDECER_YA = /^\s*(cancel|deten|par[ae]\b|alto|stop|no\b|pausa)/i; // frenar se obedece sin confirmar
+
+function aplicarMensaje(m, x) {
+  if (leerEventos(m.id).some((e) => e.uuid === x.uuid)) return;
+  const texto = ocultar(x.texto);
+  if (x.tipo === 'ajeno') { guardar(m, 'mensaje_ajeno', { texto: texto.slice(0, 300), uuid: x.uuid }); return; }
+  if (x.tipo === 'copia') { guardar(m, 'copia_lior', { texto, escrito: x.escrito, uuid: x.uuid }); return; }
+  if (m.estado === 'terminada') return;
+  const antes = m.estado;
+  const ev = guardar(m, 'mensaje_lior', { texto, uuid: x.uuid, ...(x.guardada && { guardada: true }) });
+  if (['trabajando', 'disenando', 'esperando_lior', 'bloqueada'].includes(antes)) { m.mensajes_pendientes.push({ n: ev.n, texto }); guardar(m, 'mensaje_pendiente', { mensaje: ev.n }); }
+  if (x.guardada) return;
+  if (antes === 'esperando_lior' || antes === 'bloqueada') {
+    m.fallos_sin_avance = 0; m.ultimo_fallo = null; m.relanzamientos = 0;
+    pasar(m, m.estado_previo || 'trabajando');
+  }
+}
+
+// ¿Este mensaje quedó guardado mientras la PC estaba desconectada? En un hilo se sabe la hora de envío; si no, se estima.
+function esGuardada(x) {
+  if (OBEDECER_YA.test(x.texto)) return false;
+  const llego = Date.parse(x.hora) || Date.now();
+  if (x.enviado) return llego - Date.parse(x.enviado) > MINUTOS_GUARDADA * 60e3;
+  const c = leerJson(CONEXION);
+  return !!c?.volvio && c.minutos > MINUTOS_GUARDADA && !c.usada && llego >= Date.parse(c.volvio) - 60e3 && llego - Date.parse(c.volvio) < 5 * 60e3;
+}
+
+// Lee lo nuevo de la transcripción y anota solo lo que Claude Code marca como escrito por Lior
+function sincronizar(ses, ruta, esperar = false) {
+  if (!ses) return;
+  const f = archivoSesion(ses);
+  if (!ruta) ruta = leerSesion(ses).transcripcion;
+  if (!ruta) return;
+  if (esperar) { // el mensaje que abrió el turno puede tardar un instante en guardarse
+    const s = leerSesion(ses);
+    for (let i = 0; s.por_ver && i < 30 && !leerNuevos(ruta, s.leido || 0).filas.some((x) => x.visto === s.por_ver); i++) dormir(50);
+  }
+  conCandado(() => {
+    const s = leerSesion(ses);
+    s.transcripcion = ruta;
+    if (s.leido === undefined) { s.leido = tamano(ruta); return escribirJson(f, s); }
+    const { filas, hasta } = leerNuevos(ruta, s.leido);
+    if (hasta === s.leido) return;
+    const a = leerActiva(), m = a && a.session_id === ses ? cargar(a.mision) : null;
+    if (m) exigir(integra(m), `El historial de ${m.id} no coincide con su estado: alguien cambió los archivos por fuera. No sigo; díselo a Lior.`);
+    for (const x of filas) {
+      if (x.visto && x.visto === s.por_ver) s.por_ver = null;
+      if (!x.tipo) continue;
+      if (x.tipo === 'lior') {
+        x.guardada = esGuardada(x);
+        const t = ocultar(x.texto);
+        if (x.guardada) { s.confirmar = t; const c = leerJson(CONEXION); if (c && !x.enviado) escribirJson(CONEXION, { ...c, usada: true }); }
+        else { s.ultimo_mensaje = s.confirmar ? `${s.confirmar}\n(Lior lo confirmó después: ${t})` : t; s.confirmar = null; }
+        s.hora = ahora();
+      }
+      if (m) aplicarMensaje(m, x);
+    }
+    s.leido = hasta;
+    escribirJson(f, s);
+  });
+}
+
+// Pausa por cuota: la pone y la quita el programa, no Lior
+const cuotaAlta = () => { const c = leerJson(CUOTA); return c && c.pct >= LIMITE_CUOTA && Date.parse(c.reinicio) > Date.now() ? c : null; };
+const horaCorta = (x) => new Date(Date.parse(x) - 5 * 3600e3).toISOString().slice(5, 16).replace('T', ' a las ');
 
 // Huella de los archivos del proyecto: si cambia, lo verificado caduca
 function huella(dir) {
@@ -290,7 +371,7 @@ const ORDENES = {
       const m = {
         id, titulo: op.titulo, orden_original: orden, orden_literal: !op.orden, estado: 'borrador', estado_previo: null, revision: 1, session_id: ses, modelo: 'claude-opus-5-6',
         proyecto: path.resolve(PROYECTOS, op.proyecto || corto), visual: !!op.visual, enlazada_con: op.enlaza || null, en_cola: enCola,
-        diseno: { version: 0, maquetas: [], aprobada: null }, condiciones: [], mensajes_pendientes: [], fallos_sin_avance: 0, ultimo_fallo: null, cierres_negados: 0,
+        diseno: { version: 0, maquetas: [], aprobada: null }, condiciones: [], mensajes_pendientes: [], fallos_sin_avance: 0, ultimo_fallo: null, cierres_negados: 0, relanzamientos: 0, limite: null, pausa_cuota: null, cuota_aviso: null,
         respaldo: null, aviso: null, motivo: null, creada: ahora(), hash_ultimo_evento: null,
       };
       exigir(m.proyecto.startsWith(PROYECTOS + path.sep), 'El proyecto debe estar dentro de Proyectos.');
@@ -330,7 +411,7 @@ const ORDENES = {
     const m0 = cargar(id);
     exigir(m0.estado === 'borrador', `La misión está ${m0.estado}, no en borrador.`);
     exigir(m0.condiciones.some((c) => c.tipo !== 'lior'), 'Falta al menos una condición que se pueda comprobar.');
-    exigirMensajeTras(m0, 'creada', 'condicion', 'condicion_quitada');
+    exigirMensajeTras(m0, ['creada', 'condicion', 'condicion_quitada'], { copia: true });
     const r = await comprobar(m0);
     return modificar(id, (m) => {
       exigir(m.estado === 'borrador', `La misión está ${m.estado}.`);
@@ -358,7 +439,7 @@ const ORDENES = {
     exigir(html.startsWith(path.join(base, 'boceto') + path.sep) && fs.existsSync(html), `Pasa un archivo HTML que esté en ${path.join(base, 'boceto')}.`);
     const nombre = (op.nombre || 'inicio').replace(/[^\w-]/g, '');
     const ev = leerEventos(id);
-    const version = m0.diseno.version === 0 || ultimo(ev, 'mensaje_lior') > ultimo(ev, 'maqueta') ? m0.diseno.version + 1 : m0.diseno.version;
+    const version = m0.diseno.version === 0 || ultimo(ev, 'mensaje_lior', 'copia_lior') > ultimo(ev, 'maqueta') ? m0.diseno.version + 1 : m0.diseno.version;
     const archivo = `v${version}-${nombre}-${op.movil ? 'celular' : 'pc'}.png`;
     await capturar(path.join(base, archivo), pathToFileURL(html).href, op.movil ? { ancho: 393, alto: 852, movil: true } : { ancho: 1440, alto: 900, movil: false });
     fs.cpSync(path.join(base, 'boceto'), path.join(base, `v${version}-fuente`), { recursive: true });
@@ -378,7 +459,7 @@ const ORDENES = {
       const version = Number(op._[0] || m.diseno.version);
       const maquetas = m.diseno.maquetas.filter((x) => x.version === version);
       exigir(maquetas.length, 'No hay maquetas de esa versión.');
-      exigirMensajeTras(m, 'maqueta');
+      exigirMensajeTras(m, ['maqueta'], { copia: true });
       for (const x of maquetas) exigir(sha(fs.readFileSync(path.join(carpeta(m.id), 'diseno', x.archivo))) === x.sha256, `${x.archivo} cambió después de mostrarse.`);
       m.diseno.aprobada = { version, maquetas, hora: ahora() };
       m.mensajes_pendientes = [];
@@ -462,7 +543,7 @@ const ORDENES = {
     const id = misionActiva(op);
     const salida = modificar(id, (m) => {
       exigir(m.estado === 'por_revisar', `La misión está ${m.estado}, no por revisar.`);
-      exigirMensajeTras(m, 'estado');
+      exigirMensajeTras(m, ['estado'], { copia: true });
       const f = faltantes(m);
       exigir(!f.length, `Algo cambió después de verificar:\n${f.join('\n')}`);
       for (const c of m.condiciones) if (c.tipo === 'lior') Object.assign(c, { resultado: 'pasa', hora: ahora() });
@@ -476,7 +557,7 @@ const ORDENES = {
   cambios(op) {
     return modificar(misionActiva(op), (m) => {
       exigir(m.estado === 'por_revisar', `La misión está ${m.estado}.`);
-      exigirMensajeTras(m, 'estado');
+      exigirMensajeTras(m, ['estado'], { copia: true });
       pasar(m, 'trabajando', 'Lior pidió cambios.');
       return 'De vuelta a trabajar. Agrega una condición por cada cambio pedido.';
     });
@@ -488,8 +569,9 @@ const ORDENES = {
   reanudar(op) {
     return modificar(misionActiva(op), (m) => {
       exigir(m.estado === 'pausada', m.estado === 'cancelada' ? 'Una misión cancelada no se reanuda. Ofrécele a Lior crear otra.' : `La misión está ${m.estado}, no pausada.`);
-      exigirMensajeTras(m, 'estado');
+      exigirMensajeTras(m, ['estado']);
       pasar(m, m.estado_previo || 'borrador');
+      m.pausa_cuota = null;
       m.mensajes_pendientes = [];
       guardar(m, 'reanudada');
       return `Reanudada: ${m.estado}.`;
@@ -499,6 +581,30 @@ const ORDENES = {
     return modificar(misionActiva(op), (m) => {
       pasar(m, 'cancelada', 'Lior la canceló.');
       return 'Cancelada. No se reanuda nunca; los archivos quedan en disco. Si Lior quiere retomarlo, ofrécele crear otra misión.';
+    });
+  },
+
+  // Quita una espera con el botón Permitir, cuando el mensaje no trae una marca de origen reconocida
+  seguir(op) {
+    return modificar(misionActiva(op), (m) => {
+      exigir(['esperando_lior', 'bloqueada'].includes(m.estado), `La misión está ${m.estado}.`);
+      guardar(m, 'permitido_con_boton', { orden: 'seguir' });
+      m.fallos_sin_avance = 0; m.ultimo_fallo = null; m.relanzamientos = 0;
+      pasar(m, m.estado_previo || 'trabajando');
+      return `Sigue: ${m.estado}. Lo que Lior negó sigue negado.`;
+    });
+  },
+
+  'pausa-cuota'(op) {
+    return modificar(misionActiva(op), (m) => {
+      const c = cuotaAlta();
+      exigir(c, 'La cuota no ha llegado al límite: no hace falta pausar.');
+      exigir(['trabajando', 'disenando'].includes(m.estado), `La misión está ${m.estado}.`);
+      const aviso = m.aviso;
+      pasar(m, 'pausada', `Cuota al ${c.pct} %. Sigue sola después de las ${horaCorta(c.reinicio)}.`);
+      m.aviso = aviso; m.pausa_cuota = c.reinicio;
+      guardar(m, 'pausa_cuota', { pct: c.pct, reinicio: c.reinicio, ventana: c.ventana });
+      return `Pausada por cuota hasta ${horaCorta(c.reinicio)}. El vigilante la continúa. Avisa a Lior con PushNotification si aún no lo hiciste y termina el turno.`;
     });
   },
 
@@ -550,7 +656,16 @@ const LECTURA = new Set(['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill
 const ESCRITURA = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const TERMINAL = new Set(['Bash', 'PowerShell']);
 const PROHIBIDAS = new Set(['CronCreate', 'ScheduleWakeup', 'RemoteTrigger', 'Agent', 'Task']);
-const PIDE_PERMISO = new Set(['aprobar', 'aprobar-diseno', 'reanudar', 'cancelar', 'quitar', 'tomar']);
+const PIDE_PERMISO = {
+  reanudar: (m) => `REANUDAR la misión "${m.titulo}", que está pausada`,
+  cancelar: (m) => `CANCELAR la misión "${m.titulo}". No se puede reanudar; los archivos quedan en la PC`,
+  quitar: (m, c) => `QUITAR una comprobación de "${m.titulo}": ${m.condiciones.find((x) => new RegExp(`\\b${x.id}\\b`).test(c))?.texto || 'no reconocida'}`,
+  tomar: (m) => `SEGUIR en esta conversación la misión "${m.titulo}"`,
+  seguir: (m) => `SEGUIR con la misión "${m.titulo}", que está detenida: ${m.motivo || 'espera tu respuesta'}`,
+  condicion: (m) => `AGREGAR una comprobación a la misión "${m.titulo}"`,
+};
+// Hablar con Lior siempre se puede, también en espera
+const COMUNICAR = /^(PushNotification|ToolSearch|SendUserFile|mcp__hearthbot__(post_message|post_widget|edit_message|react|unreact|update_progress_checklist|no_reply_needed|rename_thread|read_\w+|list_\w+|get_\w+))$/;
 const norma = (p) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
 const dentro = (p, d) => norma(p) === norma(d) || norma(p).startsWith(norma(d) + '/');
 
@@ -565,38 +680,6 @@ function ordenAtlas(comando) {
   let p = m[1] || m[2] || m[3];
   if (/^\/[a-z]\//i.test(p)) p = `${p[1]}:${p.slice(2)}`;
   return norma(p) === norma(PROGRAMA) ? m[4] : null;
-}
-
-// Borrados en la terminal. Devuelve null si no hay o si todo queda dentro de la carpeta temporal de la
-// conversación; si no, la lista de lo que se borraría. Ante la duda, pregunta.
-function borrados(comando, cwd, temporal) {
-  const c = String(comando || '');
-  const valores = {};
-  for (const [, k, v] of c.matchAll(/(?:^|[\s;&(])\$?([A-Za-z_]\w*)\s*=\s*("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)/g)) (valores[k] ??= []).push(v.replace(/^["']|["']$/g, ''));
-  const real = (p) => { let b = p, resto = ''; while (!fs.existsSync(b)) { const q = path.dirname(b); if (q === b) return p; resto = path.join(path.basename(b), resto); b = q; } return path.join(fs.realpathSync.native(b), resto); };
-  const lista = [];
-  for (const [, , verbo, cola] of c.matchAll(/(^|[\s;&|({"'`])(rm|rmdir|rd|del|erase|Remove-Item|ri)(?:\.exe)?\s+([^;&|\n)]*)/gi)) {
-    const partes = (cola.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).filter((x) => !/^\d*[<>]/.test(x));
-    const v = verbo.toLowerCase();
-    const opciones = partes.filter((x) => /^-/.test(x) || /^\/[a-z]$/i.test(x)).join(' ');
-    if (v === 'rm' && !/-\w*[rf]|--recursive|--force/i.test(opciones)) continue;
-    if (['del', 'erase'].includes(v) && !/\/s|-r|-f/i.test(opciones)) continue;
-    for (const x of partes.filter((y) => !/^-/.test(y) && !/^\/[a-z]$/i.test(y))) {
-      let p = x.replace(/["']/g, ''), seguro = !x.includes("'") || !x.includes('$');
-      p = p.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (todo, k) => (valores[k]?.length === 1 ? valores[k][0] : todo));
-      if (/[$`(]/.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p) || /^~/.test(p)) seguro = false;
-      if (/^\/[a-z]\//i.test(p)) p = `${p[1]}:${p.slice(2)}`;
-      const absoluta = /^[a-z]:[\\/]/i.test(p);
-      if (!absoluta && /(^|[\s;&|(])(cd|pushd|Set-Location|sl)\s/i.test(c)) seguro = false;
-      const f = seguro ? path.resolve(cwd || RAIZ, p) : null;
-      if (f && temporal && norma(f) !== norma(temporal)) {
-        const t = real(path.resolve(temporal)), q = real(f.replace(/[\\/][^\\/]*[*?].*$/, ''));
-        if (dentro(q, t) && (norma(q) !== norma(t) || /[*?]/.test(p))) continue;
-      }
-      lista.push(p);
-    }
-  }
-  return lista.length ? [...new Set(lista)].join(', ').slice(0, 300) : null;
 }
 
 const senalesDe = (id) => path.join(carpeta(id), 'senales.jsonl');
@@ -618,33 +701,33 @@ const HOOKS = {
   SessionStart(e, mia, activa) {
     if (!activa) { const c = cola(); return c.length ? `ATLAS: no hay misión activa. En cola: ${c.map((m) => m.titulo).join('; ')}.` : ''; }
     if (!mia) return `ATLAS: hay una misión activa en otra conversación ("${activa.titulo}", ${activa.estado}). Aquí puedes contestar preguntas. No trabajes en ella salvo que Lior pida continuarla aquí; entonces usa "tomar".`;
-    return `MISIÓN ACTIVA\n${resumen(activa)}`.slice(0, 2500);
+    const texto = `MISIÓN ACTIVA\n${resumen(activa)}`;
+    if (!['resume', 'startup'].includes(e.source) || !['trabajando', 'disenando'].includes(activa.estado)) return texto.slice(0, 2500);
+    const sueltas = sinResultado(activa.id);
+    const aviso = `\nRETOMAR SIN REPETIR: ${sueltas.length ? `estas acciones empezaron y no se registró si terminaron: ${sueltas.map((x) => x.que).join(' | ')}. Antes de seguir comprueba si ocurrieron (por ejemplo, mira si el commit o el archivo ya existe) y no las repitas. Si salían de la PC, como publicar o escribir a alguien, y no puedes comprobarlo, usa "preguntar".` : 'no quedó ninguna acción a medias.'} ${ultimoCommit(activa.proyecto)}Después usa "verificar" y dile a Lior en una frase qué pasó y por dónde sigues.`;
+    return texto.slice(0, 2500 - Math.min(aviso.length, 1500)) + aviso.slice(0, 1500);
   },
 
+  // Aquí todavía no se sabe quién escribió: la marca de origen aparece después en la transcripción.
+  // Por eso este hook no cambia nada; el mensaje cuenta cuando sincronizar() confirma que es de Lior.
   UserPromptSubmit(e, mia, activa) {
-    if (esAutomatico(e.prompt || '')) return '';
-    const texto = ocultar(e.prompt || '');
-    escribirJson(path.join(SESIONES, `${e.session_id}.json`), { ultimo_mensaje: texto, hora: ahora() });
+    const p = e.prompt || '', w = deWake(p);
+    if (!w || (w.texto === p && esAutomatico(p))) return '';
+    const f = archivoSesion(e.session_id);
+    conCandado(() => escribirJson(f, { ...leerSesion(e.session_id), por_ver: e.prompt_id || null }));
+    if (esGuardada({ texto: w.texto, enviado: w.enviado, hora: new Date().toISOString() }))
+      return 'ATLAS: la PC estuvo desconectada y esta orden pudo quedar guardada. No la hagas todavía: repítesela a Lior en una frase, pregúntale si sigue vigente y termina el turno.';
     if (!mia) return '';
-    return modificar(activa.id, (m) => {
-      if (['terminada'].includes(m.estado)) return '';
-      const antes = m.estado, motivo = m.motivo;
-      const ev = guardar(m, 'mensaje_lior', { texto });
-      if (['trabajando', 'disenando', 'esperando_lior', 'bloqueada'].includes(antes)) { m.mensajes_pendientes.push({ n: ev.n, texto }); guardar(m, 'mensaje_pendiente', { mensaje: ev.n }); }
-      if (antes === 'esperando_lior' || antes === 'bloqueada') {
-        m.fallos_sin_avance = 0; m.ultimo_fallo = null;
-        pasar(m, m.estado_previo || 'trabajando');
-        return `ATLAS: la misión estaba detenida (${motivo}). Este mensaje de Lior quita la espera. Haz lo que diga aquí. Lo que negó sigue negado, salvo que ahora lo autorice. Si no queda claro qué quiere, usa "preguntar". Mensaje ${ev.n}: al cumplirlo, usa "atender ${ev.n} --nota".`;
-      }
-      return {
-        borrador: 'ATLAS: la misión está en borrador. Si Lior acepta las condiciones, usa "iniciar". Si pide cambios, ajústalas y muéstralas otra vez. No trabajes antes.',
-        disenando: `ATLAS: misión en diseño. Si Lior aprueba la maqueta, usa "aprobar-diseno". Si pide cambios, haz otra versión. No construyas todavía.`,
-        trabajando: `ATLAS: mensaje ${ev.n} guardado en la misión. Si es una corrección, agrégala como condición, cúmplela y usa "atender ${ev.n} --nota". Si es una pregunta, contéstala y atiéndela. Si es otra tarea, créala con "nueva" para que quede en la cola.`,
-        por_revisar: 'ATLAS: misión por revisar. Si Lior la aprueba, usa "aprobar". Si pide cambios, usa "cambios".',
-        pausada: 'ATLAS: misión pausada. Solo se sigue si Lior pide reanudarla ahora, con "reanudar".',
-        cancelada: 'ATLAS: esta misión está cancelada y no se reanuda. Si Lior pide seguir, explícaselo y ofrécele crear otra misión. No la crees hasta que diga que sí.',
-      }[m.estado] || '';
-    });
+    if (activa.estado === 'esperando_lior' || activa.estado === 'bloqueada')
+      return `ATLAS: la misión está detenida (${activa.motivo}). Si este mensaje es de Lior, el programa lo comprobará con tu primera acción y quitará la espera. Empieza por "estado". Haz lo que diga aquí. Lo que negó sigue negado, salvo que ahora lo autorice. Si no queda claro qué quiere, usa "preguntar". Al cumplirlo, usa "atender <n> --nota".`;
+    return {
+      borrador: 'ATLAS: la misión está en borrador. Si Lior acepta las condiciones, usa "iniciar". Si pide cambios, ajústalas y muéstralas otra vez. No trabajes antes.',
+      disenando: 'ATLAS: misión en diseño. Si Lior aprueba la maqueta, usa "aprobar-diseno". Si pide cambios, haz otra versión. No construyas todavía.',
+      trabajando: 'ATLAS: el mensaje de Lior queda guardado en la misión; "estado" muestra su número. Si es una corrección, agrégala como condición, cúmplela y usa "atender <n> --nota". Si es una pregunta, contéstala y atiéndela. Si es otra tarea, créala con "nueva" para que quede en la cola.',
+      por_revisar: 'ATLAS: misión por revisar. Si Lior la aprueba, usa "aprobar". Si pide cambios, usa "cambios".',
+      pausada: activa.pausa_cuota ? `ATLAS: misión pausada por la cuota hasta ${horaCorta(activa.pausa_cuota)}. Contesta corto. Solo se sigue antes si Lior lo pide, con "reanudar".` : 'ATLAS: misión pausada. Solo se sigue si Lior pide reanudarla ahora, con "reanudar".',
+      cancelada: 'ATLAS: esta misión está cancelada y no se reanuda. Si Lior pide seguir, explícaselo y ofrécele crear otra misión. No la crees hasta que diga que sí.',
+    }[activa.estado] || '';
   },
 
   PreToolUse(e, mia, activa) {
@@ -659,30 +742,28 @@ const HOOKS = {
     if (TERMINAL.has(e.tool_name) && !orden && /mision\.json|eventos\.jsonl|senales\.jsonl|ACTIVA\.json/i.test(e.tool_input?.command || ''))
       return decidir('deny', 'Los archivos de estado solo los toca el programa. Para verlos usa "estado".');
     if (orden === 'hook') return decidir('deny', '"hook" solo lo llama Claude Code.');
-    const borra = TERMINAL.has(e.tool_name) && !orden ? borrados(e.tool_input?.command, e.cwd, e.scratchpad_dir) : null;
-    const avisoBorrar = `ATLAS quiere BORRAR: ${borra}. Si no quieres, toca Negar y se detendrá.`;
-    if (!mia && borra) return decidir('ask', avisoBorrar);
-    if (!mia) return PIDE_PERMISO.has(orden) ? decidir('ask', `Lior decide: ${orden}`) : '';
+    const ses = leerSesion(e.session_id);
+    if (ses.confirmar && !LECTURA.has(e.tool_name) && !COMUNICAR.test(e.tool_name) && !['estado', 'cancelar', 'pausar'].includes(orden))
+      return decidir('deny', `Esta orden pudo quedar guardada mientras la PC estaba desconectada: "${ses.confirmar.slice(0, 200)}". Repítesela a Lior, pregúntale si sigue vigente y termina el turno.`);
+    const comando = e.tool_input?.command || '';
+    const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && activa ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
+    const delicado = orden ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir });
+    if (!mia) return frase ? decidir('ask', frase) : delicado ? (delicado.frase ? decidir('ask', delicado.frase) : decidir('deny', delicado.rechazo)) : '';
 
     const id = activa.id;
     const negar = (r) => { senal(id, { t: 'ATLAS_NEGO', id: e.tool_use_id }); return decidir('deny', r); };
-    senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name, temporal: !!e.scratchpad_dir });
+    senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name, que: breve(e) });
+    const preguntar = (texto) => { senal(id, { t: 'PERMISO', id: e.tool_use_id, tool: e.tool_name, que: texto.replace(/^ATLAS quiere /, '').slice(0, 300) }); return decidir('ask', texto); }; // un "ask" del hook no siempre genera PermissionRequest
     if (!['terminada', 'cancelada'].includes(activa.estado) && PROHIBIDAS.has(e.tool_name)) return negar('En una misión trabaja un solo Claude y sin tareas programadas.');
-    if (orden) {
-      if (PIDE_PERMISO.has(orden) || (orden === 'condicion' && activa.estado !== 'borrador')) {
-        senal(id, { t: 'PERMISO', id: e.tool_use_id, tool: e.tool_name, que: breve(e) }); // un "ask" del hook no siempre genera PermissionRequest
-        return decidir('ask', `ATLAS necesita tu sí para: ${orden}`);
-      }
-      return '';
-    }
+    if (orden) return frase ? preguntar(frase) : '';
     if (['esperando_lior', 'pausada', 'cancelada'].includes(activa.estado)) {
-      if (['PushNotification', 'ToolSearch'].includes(e.tool_name)) return '';
+      if (COMUNICAR.test(e.tool_name)) return '';
       return negar(`Misión ${activa.estado}: ${activa.motivo || ''} No hagas nada más. Termina el turno y espera a Lior.`);
     }
-    if (activa.estado === 'trabajando' && borra) {
-      senal(id, { t: 'PERMISO', id: e.tool_use_id, tool: e.tool_name, que: `borrar ${borra}` });
-      return decidir('ask', avisoBorrar);
-    }
+    if (COMUNICAR.test(e.tool_name)) return '';
+    if (cuotaAlta() && activa.cuota_aviso && Date.now() - Date.parse(activa.cuota_aviso) > MINUTOS_CIERRE * 60e3)
+      return negar('Se acabó el margen de cuota. Usa "pausa-cuota" ahora y termina el turno; ATLAS sigue solo después del reinicio.');
+    if (activa.estado === 'trabajando' && delicado) return delicado.frase ? preguntar(delicado.frase) : negar(delicado.rechazo);
     if (activa.estado === 'trabajando') return '';
     if (LECTURA.has(e.tool_name)) return '';
     if (activa.estado === 'disenando') {
@@ -718,7 +799,12 @@ const HOOKS = {
     const hecho = con('HECHO'), otros = new Set([...con('CLASIFICADOR'), ...con('ATLAS_NEGO')]);
     const pedidos = lote.filter((x) => x.t === 'PERMISO');
     const no = (e.tool_calls || []).filter((c) => !hecho.has(c.tool_use_id) && !otros.has(c.tool_use_id) && c.tool_name !== 'AskUserQuestion' && pedidos.some((p) => (p.id ? p.id === c.tool_use_id : p.tool === c.tool_name)));
-    if (!no.length) return '';
+    if (!no.length) {
+      const c = cuotaAlta();
+      if (!c || !['trabajando', 'disenando'].includes(activa.estado) || activa.cuota_aviso) return '';
+      modificar(activa.id, (m) => { m.cuota_aviso = ahora(); guardar(m, 'cuota_alta', { pct: c.pct, reinicio: c.reinicio }); });
+      return { hookSpecificOutput: { hookEventName: 'PostToolBatch', additionalContext: `ATLAS: la cuota va por ${c.pct} %. Termina solo el paso actual, guarda el avance con un commit, avisa a Lior con PushNotification que pausas y que sigues solo después de las ${horaCorta(c.reinicio)}, usa "pausa-cuota" y termina el turno.` } };
+    }
     const que = no.map((c) => pedidos.find((p) => p.id === c.tool_use_id)?.que || breve(c)).join(' | ').slice(0, 400);
     esperarPorNo(activa.id, que);
     return { continue: false, stopReason: `ATLAS se detuvo: Lior dijo que no a "${que}". Espero tu mensaje para seguir.` };
@@ -758,6 +844,7 @@ const HOOKS = {
         return m.aviso ? '' : seguir(`Envía las maquetas con SendUserFile. ${pedirAviso}`);
       }
       // trabajando
+      if (m.cuota_aviso && cuotaAlta()) return seguir('La cuota está por acabarse. Usa "pausa-cuota" y termina.');
       const f = faltantes(m);
       if (f.length) return seguir(`La misión no está terminada. Falta:\n${f.join('\n')}\nTrabaja y usa "verificar". Si no puedes seguir, usa "bloquear" o "preguntar" con el motivo.`);
       if (m.mensajes_pendientes.length) return seguir(`Quedan mensajes de Lior sin atender:\n${m.mensajes_pendientes.map((x) => `${x.n}: ${x.texto.slice(0, 300)}`).join('\n')}`);
@@ -774,14 +861,33 @@ const HOOKS = {
   },
 };
 
+// Acciones que empezaron y de las que no quedó resultado: pudo cortarse la luz en medio
+function sinResultado(id) {
+  const s = leerSenales(id), fin = new Set(s.filter((x) => ['HECHO', 'CLASIFICADOR', 'ATLAS_NEGO'].includes(x.t)).map((x) => x.id));
+  return s.slice(s.findLastIndex((x) => x.t === 'LOTE') + 1).filter((x) => x.t === 'PRE' && !fin.has(x.id) && !LECTURA.has(x.tool)).slice(-4);
+}
+function ultimoCommit(dir) {
+  const r = fs.existsSync(path.join(dir, '.git')) && spawnSync('git', ['-C', dir, 'log', '-1', '--format=%h %cI %s'], { encoding: 'utf8', windowsHide: true });
+  return r?.status === 0 ? `Último commit del proyecto: ${r.stdout.trim().slice(0, 150)}. ` : '';
+}
+
+// La cuota se acabó de golpe: se anota para que el vigilante continúe una sola vez
+HOOKS.StopFailure = (e, mia, activa) => {
+  if (!mia || e.error !== 'rate_limit' || !['trabajando', 'disenando'].includes(activa.estado)) return '';
+  modificar(activa.id, (m) => { m.limite = { hora: ahora(), texto: ocultar(e.last_assistant_message || e.error_details || '').slice(0, 300), usado: false }; guardar(m, 'limite_de_cuota', { texto: m.limite.texto }); });
+  return '';
+};
+
 async function correrHook(nombre) {
   let d = ''; for await (const c of process.stdin) d += c;
   const e = JSON.parse(d);
   exigir(HOOKS[nombre], `Hook desconocido: ${nombre}`);
+  if (['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolBatch', 'Stop'].includes(nombre)) sincronizar(e.session_id, e.transcript_path, ['PreToolUse', 'Stop'].includes(nombre));
   const a = leerActiva();
-  const activa = a ? cargar(a.mision) : null;
+  let activa = a ? cargar(a.mision) : null;
   const mia = !!activa && a.session_id === e.session_id;
   if (nombre === 'PostToolUse' && mia && activa.cierres_negados && activa.estado !== 'terminada') conCandado(() => { const m = cargar(activa.id); if (integra(m)) { m.cierres_negados = 0; guardar(m, 'sigue_trabajando'); } });
+  if (nombre === 'PreToolUse' && mia && activa.limite) activa = modificar(activa.id, (m) => { m.limite = null; guardar(m, 'siguio_tras_limite'); return m; });
   const r = HOOKS[nombre](e, mia, activa);
   if (!r) return;
   if (typeof r === 'object') return process.stdout.write(JSON.stringify(r));
@@ -805,6 +911,7 @@ try {
   if (orden === 'hook') await correrHook(args[0]);
   else {
     exigir(Object.hasOwn(ORDENES, orden || ''), `Órdenes: ${Object.keys(ORDENES).join(', ')}.`);
+    sincronizar(idSesion());
     console.log(await ORDENES[orden](opciones(args)));
   }
 } catch (e) {
