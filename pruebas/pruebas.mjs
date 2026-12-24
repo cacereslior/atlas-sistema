@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'; import { fileURLToPath } 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const grupo = process.argv[2];
 if (!grupo) { // sin argumento corre los tres grupos a la vez, cada uno en su carpeta
-  const cod = await Promise.all(['cierre', 'limites', 'diseno', 'autoria', 'frases', 'continuidad'].map((g) => new Promise((ok) => {
+  const cod = await Promise.all(['cierre', 'limites', 'diseno', 'autoria', 'frases', 'continuidad', 'vigilante'].map((g) => new Promise((ok) => {
     const p = spawn('node', [fileURLToPath(import.meta.url), g]); let s = '';
     p.stdout.on('data', (d) => { s += d; }); p.stderr.on('data', (d) => { s += d; });
     p.on('close', (c) => { console.log(`== ${g}\n${s}`); ok(c); });
@@ -221,6 +221,36 @@ try {
   const wk = (min, t) => `<wake><message trigger="true" from="human" trust="principal" sent-at="${en(-min)}">${t}</message></wake>`;
   a('preguntar', 'algo'); mensaje(wk(50, 'sigue')); pre('Read', {}); ver('en un hilo usa la hora real de envío', mis().estado === 'esperando_lior'); mensaje(wk(50, 'cancela')); pre('Read', {}); ver('"cancela" se obedece sin confirmar', !JSON.parse(fs.readFileSync(path.join(M, 'sesiones', `${S}.json`))).confirmar);
   mensaje(wk(0, 'sí, sigue')); pre('Read', {}); ver('y el mensaje nuevo quita la espera', mis().estado === 'trabajando');
+  }
+  if (grupo === 'vigilante') { // 3.8, 3.11, 3.12, 3.13, 3.15, 3.16
+  const { decidir, leerCuota } = await import('../vigilante.mjs');
+  const M = path.join(R, 'Misiones'), E = path.join(R, 'ensayo.json'), en = (min) => new Date(Date.now() + min * 60e3).toISOString(), lee = (n) => JSON.parse(fs.readFileSync(path.join(M, n), 'utf8')), pon = (n, x) => fs.writeFileSync(path.join(M, n), JSON.stringify(x));
+  const tick = (x = {}) => { fs.writeFileSync(E, JSON.stringify(x)); const v = fs.existsSync(path.join(M, 'vigilante.json')) ? lee('vigilante.json') : { modo: 'activo' }; delete v.abrio; pon('vigilante.json', v); const t = a('vigilar', '--ensayo', E); return { t: t.t, abrio: JSON.parse(fs.readFileSync(E)).abrio || [] }; };
+  const viva = (o = {}) => [{ pid: 999999, sessionId: S, entrypoint: 'cli', ...o }];
+  const q = leerCuota('Current session: 80% used · 2h 25m of 5h · resets Dec 23, 8:40pm (America/Guayaquil)\nCurrent week (all models): 95% used · day 4 of 7 · resets Dec 26, 9pm (America/Guayaquil)', Date.parse('2026-12-23T20:00:00-05:00'));
+  ver('lee la cuota y elige la ventana que frena', q.pct === 95 && q.ventana === 'semanal' && q.reinicio === '2026-12-27T02:00:00.000Z' && q.cinco === 80);
+  fs.mkdirSync(M, { recursive: true }); pon('vigilante.json', { modo: 'registro' }); let x = tick(); ver('en modo registro no abre nada', !x.abrio.length && x.t.includes('Solo registro. abrir')); pon('vigilante.json', { modo: 'activo' });
+  x = tick(); ver('sin misión abre una conversación nueva', x.abrio.length === 1 && x.abrio[0].id === null && !x.abrio[0].mensaje); ver('si ya hay una, no', !tick({ abiertas: viva() }).abrio.length);
+  crear('Vigilada'); const id = act().mision; ver('abierta: no hace nada', !tick({ abiertas: viva() }).abrio.length);
+  x = tick(); ver('3.8 cerrada a mitad: reabre y pide continuar', x.abrio[0]?.id === S && x.abrio[0].mensaje.startsWith('[VIGILANTE]')); mensaje(x.abrio[0].mensaje, { promptSource: 'typed', origin: { kind: 'human' }, turnOrigin: 'human' });
+  h('SessionStart', { source: 'resume' }); mensaje('aprobado, puesto al abrir', { promptSource: 'typed', origin: { kind: 'human' }, turnOrigin: 'human', entrypoint: 'cli' });
+  a('estado'); ver('un texto puesto al abrir la terminal no cuenta como Lior', !mis().mensajes_pendientes.length); ver('no lanza otro Claude', pre('Bash', { command: 'claude --resume x "aprobado"' }).d === 'deny' && pre('Bash', { command: 'cat claude.md' }).d !== 'deny');
+  ver('el mensaje del vigilante no cuenta como Lior', !mis().mensajes_pendientes.length && lee(`sesiones/${S}.json`).ultimo_mensaje !== x.abrio[0].mensaje);
+  usar('Bash', { command: 'npm test' }); tick(); ver('con avance, la cuenta vuelve a empezar', mis().relanzamientos === 1); usar('Read', {}); tick(); tick(); ver('leer no es avance', mis().relanzamientos === 3);
+  x = tick(); ver('3.15 al tercero sin avance se detiene', !x.abrio.length && mis().estado === 'bloqueada'); const vv = lee('vigilante.json'); vv.aperturas = []; pon('vigilante.json', vv);
+  x = tick(); ver('bloqueada: reabre sin pedir que continúe', x.abrio[0]?.id === S && !x.abrio[0].mensaje && mis().estado === 'bloqueada'); tick(); tick(); ver('no insiste si se cierra siempre', !tick().abrio.length);
+  ver('sin internet espera', (pon('vigilante.json', { modo: 'activo' }), !tick({ red: false }).abrio.length)); 
+  pon('conexion.json', { ultima_buena: en(-15) }); tick({ abiertas: viva() }); ver('3.13 anota cuánto duró el corte', lee('conexion.json').minutos === 15 && !lee('conexion.json').usada);
+  // cuota
+  fs.rmSync(path.join(M, 'cuota.json'), { force: true }); lior('sigue'); const uso95 = `Current session: 95% used · 4h of 5h · resets ${new Date(Date.now() + 30 * 60e3 - 5 * 36e5).toUTCString().replace(/^\w+, (\d+) (\w+) \d+ (\d+):(\d+).*/, (_, d, m, h, i) => `${m} ${+d}, ${h % 12 || 12}:${i}${h > 11 ? 'pm' : 'am'}`)} (America/Guayaquil)`;
+  tick({ abiertas: viva(), usage: uso95 }); ver('lee la cuota mientras trabaja', lee('cuota.json').pct === 95); a('pausa-cuota'); ver('espera el reinicio', mis().estado === 'pausada' && !tick({ abiertas: viva() }).abrio.length);
+  const m1 = mis(); const d1 = (o, y = {}) => decidir({ m: { ...m1, ...o }, viva: null, ...y }).accion;
+  ver('3.12 después del reinicio continúa', d1({ pausa_cuota: en(-11) }) === 'continuar_cuota' && d1({ estado: 'trabajando', limite: { reinicio: en(-11) } }) === 'continuar_limite' && d1({ estado: 'trabajando', limite: { reinicio: en(-5) } }) === 'nada');
+  ver('3.12 una sola vez', d1({ estado: 'trabajando', limite: { reinicio: en(-11), usado: true } }, { viva: {} }) === 'nada');
+  ver('una pausa de Lior no se continúa', d1({ pausa_cuota: null }) === 'reabrir'); ver('por revisar y en espera: solo reabre', d1({ estado: 'por_revisar' }) === 'reabrir' && d1({ estado: 'esperando_lior' }) === 'reabrir');
+  a('cancelar'); pon('vigilante.json', { modo: 'activo' }); x = tick(); ver('3.11 una cancelada no vuelve', !x.abrio.some((y) => y.id || y.mensaje) && mis(id).estado === 'cancelada');
+  fs.writeFileSync(path.join(C, '02-Proyectos', 'nueva.md'), 'cambio'); pon('vigilante.json', { modo: 'activo' }); tick({ abiertas: viva() }); ver('3.16 respalda el Cerebro solo', git('-C', path.join(R, 'remoto.git'), 'log', '--oneline').stdout.includes('Respaldo automático'));
+  pon('.vigilante', { pid: process.pid, inicio: Date.now() }); ver('no corren dos a la vez', a('vigilar', '--ensayo', E).t.includes('en marcha'));
   }
 } catch (e) { malas++; console.log(e.stack); }
 console.log(`\n${buenas} bien, ${malas} mal`);

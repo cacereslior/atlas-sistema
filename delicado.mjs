@@ -84,6 +84,7 @@ function deTerminal(e, comando, cwd, temporal) {
   const lista = borrados(comando, cwd, temporal);
   if (lista.length) return deBorrar(lista, comando);
   const s = sinComillas(comando);
+  if (/(^|[;&|(]\s*|\s(?:start|Start-Process|call|exec)\s+)["']?(?:\S*[\\/])?claude(\.exe|\.cmd)?["']?(\s+(?!--version|--help|doctor|update)|$)/im.test(s)) return { rechazo: 'ATLAS no abre otras conversaciones de Claude desde un comando: una de ellas podría hacerse pasar por Lior.' };
   if (OPACO.some((r) => r.test(comando))) return { rechazo: `Así no puedo explicarle a Lior qué se borraría. Usa "rm -r <ruta completa>" para cada cosa. ${SEPARA}` };
   const delicada = (r) => r.test(s);
   const sola = (f) => (vaSolo(comando) ? f() : { rechazo: SEPARA });

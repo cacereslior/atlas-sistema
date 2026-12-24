@@ -24,8 +24,10 @@ export function clasificar(j) {
   const humano = f.origin?.kind === 'human' && (cola ? cola.humanTurn === true : j.turnOrigin === 'human');
   if (!humano) return cola || j.promptSource ? [{ ...base, tipo: 'ajeno', texto }] : [];
   if (/^\s*<(command-name|local-command)/.test(texto)) return [];
+  // Un programa puede abrir una conversación con un mensaje ya escrito y Claude Code lo marca como de una persona.
+  if (/^\s*\[VIGILANTE\]/.test(texto)) return [{ ...base, tipo: 'ajeno', texto }];
   const w = deWake(texto);
-  return w ? [{ ...base, tipo: 'lior', ...w }] : [];
+  return w ? [{ ...base, tipo: 'lior', ...w, ...(j.promptSource === 'typed' && j.entrypoint === 'cli' && { terminal: true }) }] : [];
 }
 
 // Lee desde un punto hasta la última línea completa

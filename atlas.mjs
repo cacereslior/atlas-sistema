@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
+import { vigilar, abrirVentana } from './vigilante.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -19,6 +20,7 @@ const CUOTA = path.join(MISIONES, 'cuota.json');
 const CONEXION = path.join(MISIONES, 'conexion.json');
 const LIMITE_CUOTA = 94; // decisión de Lior (D3)
 const MINUTOS_CIERRE = 6; // margen para terminar el paso antes de pausar
+const SEGUNDOS_APERTURA = 5;
 const MINUTOS_GUARDADA = 30; // decisión de Lior (D2)
 const MAX_FALLOS = 3;
 const MAX_CIERRES = 5; // Claude Code corta a las 8 continuaciones seguidas
@@ -176,7 +178,8 @@ function esGuardada(x) {
   const llego = Date.parse(x.hora) || Date.now();
   if (x.enviado) return llego - Date.parse(x.enviado) > MINUTOS_GUARDADA * 60e3;
   const c = leerJson(CONEXION);
-  return !!c?.volvio && c.minutos > MINUTOS_GUARDADA && !c.usada && llego >= Date.parse(c.volvio) - 60e3 && llego - Date.parse(c.volvio) < 5 * 60e3;
+  if (c?.ultima_buena && llego - Date.parse(c.ultima_buena) > MINUTOS_GUARDADA * 60e3) return true;
+  return !!c?.volvio && c.minutos > MINUTOS_GUARDADA && !c.usada && llego >= Date.parse(c.volvio) - 60e3 && llego - Date.parse(c.volvio) < 10 * 60e3;
 }
 
 // Lee lo nuevo de la transcripción y anota solo lo que Claude Code marca como escrito por Lior
@@ -200,10 +203,12 @@ function sincronizar(ses, ruta, esperar = false) {
     for (const x of filas) {
       if (x.visto && x.visto === s.por_ver) s.por_ver = null;
       if (!x.tipo) continue;
+      // Texto que ya venía al abrir la terminal: lo pudo poner un programa, así que no cuenta como respuesta de Lior
+      if (x.terminal && Math.abs(Date.parse(x.hora) - (s.abierta || 0)) < SEGUNDOS_APERTURA * 1e3) x.tipo = 'ajeno';
       if (x.tipo === 'lior') {
         x.guardada = esGuardada(x);
         const t = ocultar(x.texto);
-        if (x.guardada) { s.confirmar = t; const c = leerJson(CONEXION); if (c && !x.enviado) escribirJson(CONEXION, { ...c, usada: true }); }
+        if (x.guardada) { s.confirmar = t; const c = leerJson(CONEXION); if (c && !x.enviado) escribirJson(CONEXION, { ...c, usada: true, ultima_buena: new Date().toISOString() }); }
         else { s.ultimo_mensaje = s.confirmar ? `${s.confirmar}\n(Lior lo confirmó después: ${t})` : t; s.confirmar = null; }
         s.hora = ahora();
       }
@@ -604,8 +609,35 @@ const ORDENES = {
       pasar(m, 'pausada', `Cuota al ${c.pct} %. Sigue sola después de las ${horaCorta(c.reinicio)}.`);
       m.aviso = aviso; m.pausa_cuota = c.reinicio;
       guardar(m, 'pausa_cuota', { pct: c.pct, reinicio: c.reinicio, ventana: c.ventana });
-      return `Pausada por cuota hasta ${horaCorta(c.reinicio)}. El vigilante la continúa. Avisa a Lior con PushNotification si aún no lo hiciste y termina el turno.`;
+      return `Pausada por cuota hasta ${horaCorta(c.reinicio)}. Avisa a Lior con PushNotification si aún no lo hiciste. Después corre en segundo plano (run_in_background) la orden "esperar-cuota" y termina el turno: te despertará cuando se reinicie. No uses nada más.`;
     });
+  },
+
+  // Espera el reinicio dentro de la misma conversación, en segundo plano. Al terminar, Claude Code la despierta.
+  async 'esperar-cuota'(op) {
+    const id = misionActiva(op), hasta = Date.parse(cargar(id).pausa_cuota || 0) + 3 * 60e3;
+    exigir(cargar(id).pausa_cuota, 'La misión no está pausada por la cuota.');
+    while (Date.now() < hasta) { await new Promise((ok) => setTimeout(ok, Math.min(30000, hasta - Date.now()))); if (!cargar(id).pausa_cuota) return 'La pausa ya terminó por otra vía. No hagas nada.'; }
+    return modificar(id, (m) => {
+      if (m.estado !== 'pausada' || !m.pausa_cuota) return 'La pausa ya terminó por otra vía. No hagas nada.';
+      m.pausa_cuota = null;
+      pasar(m, m.estado_previo || 'trabajando', 'La cuota se reinició.');
+      return 'La cuota se reinició. Usa "estado", comprueba qué quedó hecho y continúa la misión sin repetir.';
+    });
+  },
+
+  // --ensayo <archivo>: usa conversaciones y cuota de mentira y anota qué abriría, para las pruebas
+  async vigilar(op) {
+    const e = op.ensayo && leerJson(op.ensayo);
+    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, abrir: (id, t) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id, mensaje: t }] }) : abrirVentana(path.dirname(PROGRAMA), id, t)) });
+  },
+  vigilante(op) {
+    const f = path.join(MISIONES, 'vigilante.json'), que = op._[0] || 'estado', v = leerJson(f) || { modo: 'registro' };
+    const tarea = (c) => spawnSync('powershell.exe', ['-NoProfile', '-Command', c], { encoding: 'utf8', windowsHide: true });
+    if (que === 'apagar') { const t = tarea("Disable-ScheduledTask -TaskName 'ATLAS Vigilante' -ErrorAction Stop | Out-Null"); escribirJson(f, { ...v, modo: 'registro' }); fs.rmSync(CONEXION, { force: true }); return t.status === 0 ? 'Vigilante apagado.' : `No pude desactivar la tarea de Windows, pero ya no actúa: ${ocultar(t.stderr).slice(0, 200)}`; }
+    if (que === 'registro' || que === 'activar') { const t = tarea("Enable-ScheduledTask -TaskName 'ATLAS Vigilante' -ErrorAction Stop | Out-Null"); escribirJson(f, { ...v, modo: que === 'activar' ? 'activo' : 'registro', ultima_linea: null }); return `Vigilante en modo ${que === 'activar' ? 'activo' : 'solo registro'}.${t.status ? ' OJO: la tarea de Windows no existe; usa instalar.mjs --vigilante.' : ''}`; }
+    exigir(que === 'estado', 'Usa: vigilante estado, registro, activar o apagar.');
+    return `Modo: ${v.modo}. Última revisión: ${v.ultima || 'ninguna'}. ${v.ultima_linea || ''}`;
   },
 
   // Une la misión a esta conversación, o activa una de la cola
@@ -660,6 +692,7 @@ const PIDE_PERMISO = {
   reanudar: (m) => `REANUDAR la misión "${m.titulo}", que está pausada`,
   cancelar: (m) => `CANCELAR la misión "${m.titulo}". No se puede reanudar; los archivos quedan en la PC`,
   quitar: (m, c) => `QUITAR una comprobación de "${m.titulo}": ${m.condiciones.find((x) => new RegExp(`\\b${x.id}\\b`).test(c))?.texto || 'no reconocida'}`,
+  vigilante: () => 'CAMBIAR el vigilante, que mantiene ATLAS abierto',
   tomar: (m) => `SEGUIR en esta conversación la misión "${m.titulo}"`,
   seguir: (m) => `SEGUIR con la misión "${m.titulo}", que está detenida: ${m.motivo || 'espera tu respuesta'}`,
   condicion: (m) => `AGREGAR una comprobación a la misión "${m.titulo}"`,
@@ -695,10 +728,19 @@ function esperarPorNo(id, que) {
   });
 }
 
+const VENCE = '2027-01-22'; // inicio de sesión de Claude Code en esta PC
+function avisoVencimiento() {
+  const dias = Math.ceil((Date.parse(VENCE) - Date.now()) / 864e5), f = path.join(MISIONES, 'avisos.json'), hoy = ahora().slice(0, 10), v = leerJson(f) || {};
+  if (dias > 7 || dias < 0 || v.vence === hoy) return '';
+  escribirJson(f, { ...v, vence: hoy });
+  return `\nATLAS: avisa hoy a Lior con PushNotification: el inicio de sesión de Claude Code en la PC vence el ${VENCE} (faltan ${dias} días). Tiene que abrir ATLAS en la PC y usar /login.`;
+}
+
 const esAutomatico = (t) => /^\s*(\[VIGILANTE\]|<(?!pasted_content)|Another Claude session sent|A message from this project)/.test(t);
 
 const HOOKS = {
   SessionStart(e, mia, activa) {
+    if (['startup', 'resume'].includes(e.source)) conCandado(() => escribirJson(archivoSesion(e.session_id), { ...leerSesion(e.session_id), abierta: Date.now() }));
     if (!activa) { const c = cola(); return c.length ? `ATLAS: no hay misión activa. En cola: ${c.map((m) => m.titulo).join('; ')}.` : ''; }
     if (!mia) return `ATLAS: hay una misión activa en otra conversación ("${activa.titulo}", ${activa.estado}). Aquí puedes contestar preguntas. No trabajes en ella salvo que Lior pida continuarla aquí; entonces usa "tomar".`;
     const texto = `MISIÓN ACTIVA\n${resumen(activa)}`;
@@ -746,7 +788,7 @@ const HOOKS = {
     if (ses.confirmar && !LECTURA.has(e.tool_name) && !COMUNICAR.test(e.tool_name) && !['estado', 'cancelar', 'pausar'].includes(orden))
       return decidir('deny', `Esta orden pudo quedar guardada mientras la PC estaba desconectada: "${ses.confirmar.slice(0, 200)}". Repítesela a Lior, pregúntale si sigue vigente y termina el turno.`);
     const comando = e.tool_input?.command || '';
-    const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && activa ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
+    const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && (orden === 'vigilante' ? !/vigilante( estado)?\s*$/.test(comando) : activa) ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
     const delicado = orden ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir });
     if (!mia) return frase ? decidir('ask', frase) : delicado ? (delicado.frase ? decidir('ask', delicado.frase) : decidir('deny', delicado.rechazo)) : '';
 
@@ -866,6 +908,11 @@ function sinResultado(id) {
   const s = leerSenales(id), fin = new Set(s.filter((x) => ['HECHO', 'CLASIFICADOR', 'ATLAS_NEGO'].includes(x.t)).map((x) => x.id));
   return s.slice(s.findLastIndex((x) => x.t === 'LOTE') + 1).filter((x) => x.t === 'PRE' && !fin.has(x.id) && !LECTURA.has(x.tool)).slice(-4);
 }
+// Avance de verdad: acciones terminadas que cambian algo, sin contar lecturas ni consultas al programa
+function contarHechos(id) {
+  const s = leerSenales(id), fin = new Set(s.filter((x) => x.t === 'HECHO').map((x) => x.id));
+  return s.filter((x) => x.t === 'PRE' && fin.has(x.id) && !LECTURA.has(x.tool) && !COMUNICAR.test(x.tool) && !/atlas\.mjs"? +estado/.test(x.que || '')).length;
+}
 function ultimoCommit(dir) {
   const r = fs.existsSync(path.join(dir, '.git')) && spawnSync('git', ['-C', dir, 'log', '-1', '--format=%h %cI %s'], { encoding: 'utf8', windowsHide: true });
   return r?.status === 0 ? `Último commit del proyecto: ${r.stdout.trim().slice(0, 150)}. ` : '';
@@ -888,7 +935,8 @@ async function correrHook(nombre) {
   const mia = !!activa && a.session_id === e.session_id;
   if (nombre === 'PostToolUse' && mia && activa.cierres_negados && activa.estado !== 'terminada') conCandado(() => { const m = cargar(activa.id); if (integra(m)) { m.cierres_negados = 0; guardar(m, 'sigue_trabajando'); } });
   if (nombre === 'PreToolUse' && mia && activa.limite) activa = modificar(activa.id, (m) => { m.limite = null; guardar(m, 'siguio_tras_limite'); return m; });
-  const r = HOOKS[nombre](e, mia, activa);
+  let r = HOOKS[nombre](e, mia, activa);
+  if (['SessionStart', 'UserPromptSubmit'].includes(nombre)) r = (r || '') + avisoVencimiento();
   if (!r) return;
   if (typeof r === 'object') return process.stdout.write(JSON.stringify(r));
   process.stdout.write(nombre === 'SessionStart' || nombre === 'UserPromptSubmit' ? r : '');
