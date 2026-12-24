@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
-import { vigilar, abrirVentana } from './vigilante.mjs';
+import { vigilar, abrirApp, abrirVentana } from './vigilante.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -629,7 +629,7 @@ const ORDENES = {
   // --ensayo <archivo>: usa conversaciones y cuota de mentira y anota qué abriría, para las pruebas
   async vigilar(op) {
     const e = op.ensayo && leerJson(op.ensayo);
-    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, abrir: (id, t) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id, mensaje: t }] }) : abrirVentana(path.dirname(PROGRAMA), id, t)) });
+    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id, t) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id, mensaje: t }] }) : abrirVentana(path.dirname(PROGRAMA), id, t)) });
   },
   vigilante(op) {
     const f = path.join(MISIONES, 'vigilante.json'), que = op._[0] || 'estado', v = leerJson(f) || { modo: 'registro' };
@@ -740,7 +740,7 @@ const esAutomatico = (t) => /^\s*(\[VIGILANTE\]|<(?!pasted_content)|Another Clau
 
 const HOOKS = {
   SessionStart(e, mia, activa) {
-    if (['startup', 'resume'].includes(e.source)) conCandado(() => escribirJson(archivoSesion(e.session_id), { ...leerSesion(e.session_id), abierta: Date.now() }));
+    if (['startup', 'resume'].includes(e.source)) conCandado(() => escribirJson(archivoSesion(e.session_id), { ...leerSesion(e.session_id), abierta: Date.now(), entrada: process.env.CLAUDE_CODE_ENTRYPOINT || null }));
     if (!activa) { const c = cola(); return c.length ? `ATLAS: no hay misión activa. En cola: ${c.map((m) => m.titulo).join('; ')}.` : ''; }
     if (!mia) return `ATLAS: hay una misión activa en otra conversación ("${activa.titulo}", ${activa.estado}). Aquí puedes contestar preguntas. No trabajes en ella salvo que Lior pida continuarla aquí; entonces usa "tomar".`;
     const texto = `MISIÓN ACTIVA\n${resumen(activa)}`;

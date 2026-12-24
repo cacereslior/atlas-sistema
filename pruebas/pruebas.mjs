@@ -248,6 +248,12 @@ try {
   ver('3.12 después del reinicio continúa', d1({ pausa_cuota: en(-11) }) === 'continuar_cuota' && d1({ estado: 'trabajando', limite: { reinicio: en(-11) } }) === 'continuar_limite' && d1({ estado: 'trabajando', limite: { reinicio: en(-5) } }) === 'nada');
   ver('3.12 una sola vez', d1({ estado: 'trabajando', limite: { reinicio: en(-11), usado: true } }, { viva: {} }) === 'nada');
   ver('una pausa de Lior no se continúa', d1({ pausa_cuota: null }) === 'reabrir'); ver('por revisar y en espera: solo reabre', d1({ estado: 'por_revisar' }) === 'reabrir' && d1({ estado: 'esperando_lior' }) === 'reabrir');
+  // un hilo del proyecto: lo reabre la app y solo si no puede se usa una ventana
+  const dh = (estado, hilo) => decidir({ m: { ...m1, estado, pausa_cuota: null, limite: null, relanzamientos: 0 }, viva: null, hilo }).accion;
+  ver('hilo: abre la app si está cerrada', dh('trabajando', { app: false }) === 'abrir_app' && dh('esperando_lior', { app: false }) === 'abrir_app');
+  ver('hilo: da tiempo y después usa una ventana', dh('trabajando', { app: true, espera: true }) === 'nada' && dh('trabajando', { app: true, espera: false }) === 'reabrir_y_continuar');
+  ver('hilo: si espera a Lior no abre otra ventana', dh('esperando_lior', { app: true }) === 'nada');
+  tick({ abiertas: viva({ entrypoint: 'claude-desktop' }) }); x = tick({ app: false }); ver('hilo: recuerda que era de la app', !x.abrio.length && JSON.parse(fs.readFileSync(E)).app_abierta === true);
   a('cancelar'); pon('vigilante.json', { modo: 'activo' }); x = tick(); ver('3.11 una cancelada no vuelve', !x.abrio.some((y) => y.id || y.mensaje) && mis(id).estado === 'cancelada');
   fs.writeFileSync(path.join(C, '02-Proyectos', 'nueva.md'), 'cambio'); pon('vigilante.json', { modo: 'activo' }); tick({ abiertas: viva() }); ver('3.16 respalda el Cerebro solo', git('-C', path.join(R, 'remoto.git'), 'log', '--oneline').stdout.includes('Respaldo automático'));
   pon('.vigilante', { pid: process.pid, inicio: Date.now() }); ver('no corren dos a la vez', a('vigilar', '--ensayo', E).t.includes('en marcha'));

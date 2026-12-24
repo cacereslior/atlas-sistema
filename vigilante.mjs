@@ -11,9 +11,14 @@ const CERRADOS = ['terminada', 'cancelada'];
 export const MAX_RELANZOS = 3;
 const GRACIA_CUOTA = 10; // Claude Code también continúa solo tras el reinicio; el vigilante solo entra si no lo hizo
 
-// Decide sin tocar nada. d: { m, viva, hechos, reaperturas, ahora }
-export function decidir({ m, viva, hechos = 0, reaperturas = 0, ahora = Date.now() }) {
+// Decide sin tocar nada. hilo: la conversación es de la app de Claude; { app: está abierta, espera: aún hay que darle tiempo }
+export function decidir({ m, viva, hechos = 0, reaperturas = 0, hilo = null, ahora = Date.now() }) {
   if (!m || CERRADOS.includes(m.estado)) return { accion: 'nada', motivo: m ? `misión ${m.estado}` : 'sin misión activa' };
+  if (hilo && !viva) { // un hilo lo reabre la app; una ventana aparte solo si la app no pudo con un trabajo a medias
+    if (!hilo.app) return { accion: 'abrir_app', motivo: 'la app de Claude está cerrada y la misión vive en un hilo' };
+    if (!ACTIVOS.includes(m.estado) && !m.pausa_cuota) return { accion: 'nada', motivo: 'la app recibe la respuesta de Lior en el hilo' };
+    if (hilo.espera) return { accion: 'nada', motivo: 'doy tiempo a la app para recuperar el hilo' };
+  }
   const paso = (x) => x && ahora > Date.parse(x) + GRACIA_CUOTA * MIN;
   if (m.estado === 'pausada' && m.pausa_cuota) {
     if (!paso(m.pausa_cuota)) return viva ? { accion: 'nada', motivo: 'espera el reinicio de la cuota' } : { accion: 'reabrir', motivo: 'para que Lior pueda escribir mientras espera la cuota' };
@@ -62,6 +67,9 @@ export function conversaciones(raiz, dir = path.join(os.homedir(), '.claude', 's
   return xs.map((f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } })
     .filter((s) => s && s.cwd && (path.resolve(s.cwd).toLowerCase() === r || path.resolve(s.cwd).toLowerCase().startsWith(r + path.sep)) && esClaude(s.pid));
 }
+const APP = 'Claude_pzs8sxrjxfjjc';
+const appAbierta = () => /WindowsApps/i.test(spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Process claude -ErrorAction SilentlyContinue | ForEach-Object Path'], { encoding: 'utf8', windowsHide: true }).stdout || '');
+export const abrirApp = () => { spawnSync('explorer.exe', [`shell:AppsFolder\\${APP}!Claude`], { windowsHide: true, timeout: 15000 }); };
 const hayInternet = () => new Promise((ok) => { const s = net.connect({ host: 'api.anthropic.com', port: 443, timeout: 4000 }); const fin = (x) => { s.destroy(); ok(x); }; s.on('connect', () => fin(true)); s.on('timeout', () => fin(false)); s.on('error', () => fin(false)); });
 const limpio = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/.test(k)));
 
@@ -88,7 +96,13 @@ export async function vigilar(x) {
     if (red && t - (v.respaldo || 0) > 30 * MIN) { v.respaldo = t; if (activo) { const r = x.respaldar('Respaldo automático del Cerebro'); if (r.estado !== 'subido') linea(`Respaldo: ${r.estado} ${r.detalle || ''}`); } }
     const a = x.leerActiva(); const m = a ? x.cargar(a.mision) : null;
     const abiertas = x.abiertas ?? conversaciones(x.RAIZ);
-    const suya = m && abiertas.find((s) => s.sessionId === m.session_id);
+    const suyas = m ? abiertas.filter((s) => s.sessionId === m.session_id) : [];
+    const suya = suyas.find((s) => s.entrypoint !== 'cli') || suyas[0];
+    // Si la app recuperó el hilo, sobra la ventana que abrió el vigilante: nunca dos a la vez en la misma misión
+    if (activo && suya && suya.entrypoint !== 'cli') for (const s of suyas.filter((y) => y.entrypoint === 'cli' && v.ventana === y.sessionId)) { spawnSync('taskkill', ['/PID', String(s.pid), '/T', '/F'], { windowsHide: true }); linea('Cierro la ventana de más: la app recuperó el hilo.', true); }
+    if (suya) { v.entrada = { id: suya.sessionId, de: suya.entrypoint }; v.cerrada = null; } else if (m && v.cerrada?.id !== m.session_id) v.cerrada = { id: m.session_id, desde: t };
+    const entrada = v.entrada?.id === m?.session_id ? v.entrada?.de : m && x.entrada(m.session_id);
+    const hilo = m && !suya && !CERRADOS.includes(m.estado) && entrada && entrada !== 'cli' ? { app: x.app ?? appAbierta(), espera: t - Math.max(v.cerrada.desde + 90e3, (v.app || 0) + 210e3) < 0 } : null;
     // 3. cuota: solo mientras trabaja, y más seguido cuando está alta
     const CUOTA = path.join(x.MISIONES, 'cuota.json'), q = x.leerJson(CUOTA);
     if (red && m && (ACTIVOS.includes(m.estado) && (suya || m.limite)) && t - Date.parse(q?.leida || 0) > (q?.pct >= 80 ? 3 : 9) * MIN) {
@@ -101,14 +115,15 @@ export async function vigilar(x) {
     v.aperturas = (v.aperturas || []).filter((y) => t - y < 30 * MIN);
     const hechos = m ? x.contarHechos(m.id) : 0;
     const reciente = v.abrio && t - v.abrio < 100e3; // da tiempo a que la conversación recién abierta aparezca
-    let d = reciente ? { accion: 'nada', motivo: 'acabo de abrir una conversación' } : decidir({ m, viva: suya, hechos, reaperturas: v.aperturas.length, ahora: t });
+    let d = reciente ? { accion: 'nada', motivo: 'acabo de abrir una conversación' } : decidir({ m, viva: suya, hechos, reaperturas: v.aperturas.length, hilo, ahora: t });
     // Los hilos que abre la app los cierra y continúa la app; aquí no se tocan mientras sigan abiertos
     if (d.cerrar && suya.entrypoint !== 'cli') d = { accion: 'nada', motivo: 'la conversación es de la app de Claude, que continúa sola' };
     if (!m && !abiertas.length && !reciente) d = v.aperturas.length >= MAX_RELANZOS ? { accion: 'nada', motivo: 'se abrió tres veces en media hora y se cerró; espero' } : { accion: 'abrir', motivo: 'no hay ninguna conversación de ATLAS' };
     if (!red && !['nada', 'bloquear'].includes(d.accion)) d = { accion: 'nada', motivo: 'espero internet' };
     linea(`${m ? `"${m.titulo}" ${m.estado}. ` : ''}${d.accion}: ${d.motivo}`, activo && d.accion !== 'nada');
     if (activo && d.accion !== 'nada') {
-      if (d.accion === 'bloquear') x.modificar(m.id, (n) => x.pasar(n, 'bloqueada', `El vigilante la relanzó ${MAX_RELANZOS} veces sin avance. Hay que revisar qué pasa.`));
+      if (d.accion === 'abrir_app') { v.app = t; v.abrio = t; x.abrirApp(); }
+      else if (d.accion === 'bloquear') x.modificar(m.id, (n) => x.pasar(n, 'bloqueada', `El vigilante la relanzó ${MAX_RELANZOS} veces sin avance. Hay que revisar qué pasa.`));
       else {
         let mensaje = null;
         if (d.accion !== 'abrir' && d.accion !== 'reabrir') {
@@ -122,7 +137,7 @@ export async function vigilar(x) {
           if (!mensaje) { x.escribirJson(F, v); return 'Ya se había continuado.'; }
         }
         if (d.cerrar && suya) { spawnSync('taskkill', ['/PID', String(suya.pid), '/T', '/F'], { windowsHide: true }); }
-        v.abrio = t; v.aperturas.push(t);
+        v.abrio = t; v.aperturas.push(t); v.ventana = m && d.accion !== 'abrir' ? m.session_id : null; if (v.ventana) v.entrada = { id: v.ventana, de: 'cli' };
         x.abrir(m && d.accion !== 'abrir' ? m.session_id : null, mensaje);
       }
     }
