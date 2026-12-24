@@ -10,7 +10,7 @@ const dentro = (p, d) => norma(p) === norma(d) || norma(p).startsWith(norma(d) +
 export const rutaReal = (p) => { let b = p, resto = ''; while (!fs.existsSync(b)) { const q = path.dirname(b); if (q === b) return p; resto = path.join(path.basename(b), resto); b = q; } return path.join(fs.realpathSync.native(b), resto); };
 
 // Convierte lo escrito en una ruta exacta; null si no se puede saber
-function resolver(x, c, cwd, valores) {
+export function resolver(x, c, cwd, valores) {
   let p = x.replace(/["']/g, ''), seguro = !x.includes("'") || !x.includes('$');
   p = p.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (todo, k) => (valores[k]?.length === 1 ? valores[k][0] : todo));
   if (/[$`(]/.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p) || /^~/.test(p)) seguro = false;
@@ -18,23 +18,28 @@ function resolver(x, c, cwd, valores) {
   if (!/^[a-z]:[\\/]/i.test(p) && /(^|[\s;&|(])(cd|pushd|Set-Location|sl)\s/i.test(c)) seguro = false;
   return { p, f: seguro ? path.resolve(cwd || '.', p) : null };
 }
-function esTemporal(f, p, temporal) {
+export function esTemporal(f, p, temporal) {
   if (!f || !temporal || norma(f) === norma(temporal)) return false;
   const t = rutaReal(path.resolve(temporal)), q = rutaReal(f.replace(/[\\/][^\\/]*[*?].*$/, ''));
   return dentro(q, t) && (norma(q) !== norma(t) || /[*?]/.test(p));
 }
 // Tapa lo escrito entre comillas y los textos <<FIN que solo se guardan en un archivo, sin mover las posiciones
-const tapar = (c) => c.replace(/(<<-?\s*["']?(\w+)["']?[^\n]*\n)([\s\S]*?)(?=\n\s*\2\b|$)/g, (todo, a, _, b, sitio, entero) => (/(^|[\s;&|(\/])(bash|sh|zsh|cmd|powershell|pwsh)(\.exe)?(\s|$)/i.test(entero.slice(entero.lastIndexOf('\n', sitio) + 1, sitio)) ? todo : a + '_'.repeat(b.length)))
+export const tapar = (c) => c.replace(/(<<-?\s*["']?(\w+)["']?[^\n]*\n)([\s\S]*?)(?=\n\s*\2\b|$)/g, (todo, a, _, b, sitio, entero) => (/(^|[\s;&|(\/])(bash|sh|zsh|cmd|powershell|pwsh)(\.exe)?(\s|$)/i.test(entero.slice(entero.lastIndexOf('\n', sitio) + 1, sitio)) ? todo : a + '_'.repeat(b.length)))
   .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (q) => q[0] + '_'.repeat(q.length - 2) + q[0]);
-const enOrden = (tapado, sitio, verbo) => EN_ORDEN.test(tapado.slice(0, sitio)) && tapado.startsWith(verbo, sitio); // no dentro de un texto
+export const enOrden = (tapado, sitio, verbo) => EN_ORDEN.test(tapado.slice(0, sitio)) && tapado.startsWith(verbo, sitio); // no dentro de un texto
 const EN_ORDEN = /(^|[\n;&|({]|\b(?:do|then|else|sudo|env|command|time)\s)\s*$/;
+
+export const trozos = (cola) => (cola.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).filter((x) => !/^\d*[<>]/.test(x));
+export function variables(c) {
+  const valores = {};
+  for (const [, k, v] of c.matchAll(/(?:^|[\s;&(])\$?([A-Za-z_]\w*)\s*=\s*("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)/g)) (valores[k] ??= []).push(v.replace(/^["']|["']$/g, ''));
+  return valores;
+}
 
 // Lista lo que un comando borraría o reemplazaría, sin contar lo que está de verdad dentro de la carpeta temporal propia
 export function borrados(comando, cwd, temporal) {
   const c = String(comando || ''), tapado = tapar(c);
-  const valores = {};
-  for (const [, k, v] of c.matchAll(/(?:^|[\s;&(])\$?([A-Za-z_]\w*)\s*=\s*("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)/g)) (valores[k] ??= []).push(v.replace(/^["']|["']$/g, ''));
-  const lista = [], trozos = (cola) => (cola.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).filter((x) => !/^\d*[<>]/.test(x));
+  const valores = variables(c), lista = [];
   const esOpcion = (x) => /^-/.test(x) || /^\/[a-z]$/i.test(x);
   for (const m of c.matchAll(/(^|[\s;&|({"'`])(rm|rmdir|rd|del|erase|Remove-Item|ri|unlink|shred|truncate|Clear-Content|clc)(?:\.exe)?\s+([^;&|\n)]*)/gi)) {
     const [, antes, verbo, cola] = m, v = verbo.toLowerCase(), partes = trozos(cola), opciones = partes.filter(esOpcion).join(' ');
@@ -92,6 +97,7 @@ function contar(d) {
   return n;
 }
 // Hay copia si Git ya guardó todo lo que se borra y el propio repositorio queda fuera de lo borrado
+export function copiaEnGit(ruta) { return hayCopia(ruta); }
 function hayCopia(ruta) {
   const base = path.dirname(ruta), r = git(base, 'rev-parse', '--show-toplevel');
   if (r.status !== 0 || fs.existsSync(path.join(ruta, '.git'))) return false;
@@ -130,8 +136,9 @@ const OPACO = [
 ];
 const palabra = (c, r) => c.match(r)?.slice(1).find(Boolean)?.replace(/^["']|["']$/g, '');
 
-function deTerminal(e, comando, cwd, temporal) {
-  const lista = borrados(comando, cwd, temporal);
+function deTerminal(e, comando, cwd, temporal, copias) {
+  // Con copias activas, reemplazar un archivo conocido no se pregunta aquí: copias.mjs guarda antes la versión actual
+  const lista = borrados(comando, cwd, temporal).filter((x) => !(copias && x.sobre && x.ruta && fs.statSync(x.ruta).isFile()));
   if (lista.length) return deBorrar(lista, comando);
   const s = sinComillas(comando);
   if (/(^|[;&|(]\s*|\s(?:start|Start-Process|call|exec)\s+)["']?(?:\S*[\\/])?claude(\.exe|\.cmd)?["']?(\s+(?!--version|--help|doctor|update)|$)/im.test(s)) return { rechazo: 'ATLAS no abre otras conversaciones de Claude desde un comando: una de ellas podría hacerse pasar por Lior.' };
@@ -192,7 +199,7 @@ function deServicio(e) {
   return null;
 }
 
-export function revisar(e, { cwd, temporal } = {}) {
-  if (e.tool_name === 'Bash' || e.tool_name === 'PowerShell') return deTerminal(e, String(e.tool_input?.command || ''), cwd, temporal);
+export function revisar(e, { cwd, temporal, copias } = {}) {
+  if (e.tool_name === 'Bash' || e.tool_name === 'PowerShell') return deTerminal(e, String(e.tool_input?.command || ''), cwd, temporal, copias);
   return deServicio(e);
 }

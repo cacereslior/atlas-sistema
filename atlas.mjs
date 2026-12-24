@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
+import { proteger, limpiar, lista as listaCopias } from './copias.mjs';
 import { vigilar, abrirApp, abrirVentana, escribirA } from './vigilante.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
@@ -626,9 +627,12 @@ const ORDENES = {
     });
   },
 
+  copias(op) { return listaCopias(RAIZ, op._[0] || ''); },
+
   // --ensayo <archivo>: usa conversaciones y cuota de mentira y anota qué abriría, para las pruebas
   async vigilar(op) {
     const e = op.ensayo && leerJson(op.ensayo);
+    try { limpiar(RAIZ); } catch {}
     return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, encendida: e.encendida ?? 9e6, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t, hilo: s.nube }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id }] }) : abrirVentana(path.dirname(PROGRAMA), id)) });
   },
   vigilante(op) {
@@ -703,6 +707,13 @@ const norma = (p) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
 const dentro = (p, d) => norma(p) === norma(d) || norma(p).startsWith(norma(d) + '/');
 
 // Devuelve la orden si el comando es solo una llamada a este programa; si no, null
+// Un comando toca las copias de seguridad, salvo si solo las lee o recupera una
+function tocaCopias(comando) {
+  const c = comando.replace(/\\/g, '/').replace(/(^|[\s"'=])\/([a-z])\//gi, '$1$2:/').toLowerCase(), d = norma(path.join(RAIZ, 'Copias'));
+  if (!c.split(d).slice(1).some((x) => !x || /^[/"'\s;*]/.test(x))) return false;
+  if (/[;&|<>`\n]/.test(c)) return true;
+  return !(/^\s*(ls|dir|cat|get-content|get-childitem)\s/.test(c) || (/^\s*(cp|copy-item)\s/.test(c) && c.split(d).length === 2 && c.trim().match(/("[^"]*"|'[^']*'|\S+)$/)[0].indexOf(d) < 0));
+}
 function ordenAtlas(comando) {
   const c = String(comando || '').trim();
   const sinSimples = c.replace(/'[^']*'/g, "''");
@@ -789,8 +800,17 @@ const HOOKS = {
       return decidir('deny', `Esta orden pudo quedar guardada mientras la PC estaba desconectada: "${ses.confirmar.slice(0, 200)}". Repítesela a Lior, pregúntale si sigue vigente y termina el turno.`);
     const comando = e.tool_input?.command || '';
     const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && (orden === 'vigilante' ? !/vigilante( estado)?\s*$/.test(comando) : activa) ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
-    const delicado = orden ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir });
-    if (!mia) return frase ? decidir('ask', frase) : delicado ? (delicado.frase ? decidir('ask', delicado.frase) : decidir('deny', delicado.rechazo)) : '';
+    const delicado = orden ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir, copias: true });
+    // Justo antes de dejar pasar: guarda copia de lo que se va a reemplazar; si no se puede, pregunta
+    const conCopia = (preguntar) => {
+      if (orden || !(ESCRITURA.has(e.tool_name) || TERMINAL.has(e.tool_name))) return '';
+      const r = proteger(e, { raiz: RAIZ, cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir, tieneClave });
+      if (r.pregunta) return preguntar(r.pregunta);
+      return r.aviso ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ATLAS: ${r.aviso} Avísale a Lior en una frase con PushNotification: cuando se llenen, preguntaré antes de cada cambio sin copia. No borres copias.` } } : '';
+    };
+    if (TERMINAL.has(e.tool_name) ? tocaCopias(comando) : ESCRITURA.has(e.tool_name) && abs && dentro(abs, path.join(RAIZ, 'Copias')))
+      return decidir('deny', 'Las copias de seguridad solo las cambia el programa. Para recuperar una: cp "<copia>" "<archivo>", en un comando solo.');
+    if (!mia) return frase ? decidir('ask', frase) : delicado ? (delicado.frase ? decidir('ask', delicado.frase) : decidir('deny', delicado.rechazo)) : conCopia((t) => decidir('ask', t));
 
     const id = activa.id;
     const negar = (r) => { senal(id, { t: 'ATLAS_NEGO', id: e.tool_use_id }); return decidir('deny', r); };
@@ -810,10 +830,10 @@ const HOOKS = {
     if (cuotaAlta() && activa.cuota_aviso && Date.now() - Date.parse(activa.cuota_aviso) > MINUTOS_CIERRE * 60e3)
       return negar('Se acabó el margen de cuota. Usa "pausa-cuota" ahora y termina el turno; ATLAS sigue solo después del reinicio.');
     if (activa.estado === 'trabajando' && delicado) return delicado.frase ? preguntar(delicado.frase) : negar(delicado.rechazo);
-    if (activa.estado === 'trabajando') return '';
+    if (activa.estado === 'trabajando') return conCopia(preguntar);
     if (LECTURA.has(e.tool_name)) return '';
     if (activa.estado === 'disenando') {
-      if (ESCRITURA.has(e.tool_name) && abs && enDiseno(id)) return '';
+      if (ESCRITURA.has(e.tool_name) && abs && enDiseno(id)) return conCopia(preguntar);
       return negar(`Todavía se está diseñando. Solo puedes escribir en ${path.join(carpeta(id), 'diseno', 'boceto')} y usar el programa de ATLAS. El proyecto se construye cuando Lior apruebe la maqueta.`);
     }
     return negar(`La misión está en "${activa.estado}". Ahora solo puedes leer y usar el programa de ATLAS.`);

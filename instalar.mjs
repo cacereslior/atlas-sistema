@@ -16,7 +16,7 @@ const borrar = [...['rm -r', 'rm -f', 'rmdir', 'rd /s', 'del /s'].flatMap((c) =>
 const permissions = {
   ...viejo.permissions,
   ask: u((viejo.permissions?.ask || []).filter((x) => !borrar.includes(x)), ['Bash(gh repo create*)', 'Bash(gh repo edit*)', 'Bash(gh repo delete*)', 'PowerShell(gh repo create*)', 'PowerShell(gh repo edit*)', 'PowerShell(gh repo delete*)', ...REGLAS, 'PowerShell(Send-MailMessage*)']),
-  deny: u(viejo.permissions?.deny, ['~/.ssh/**', '~/.aws/**', '~/.config/gh/**', '~/.git-credentials', '~/.claude/.credentials.json', '~/AppData/Local/Google/Chrome/User Data/**', '~/AppData/Local/Microsoft/Edge/User Data/**', '~/AppData/Roaming/Mozilla/Firefox/**', '~/AppData/Local/Microsoft/Credentials/**', '~/AppData/Roaming/Microsoft/Credentials/**'].map((x) => `Read(${x})`).concat(['ACTIVA.json', '**/mision.json', '**/eventos.jsonl', '**/senales.jsonl', '**/evidencia/**'].map((x) => `Edit(${mis}/${x})`))),
+  deny: u(viejo.permissions?.deny, ['~/.ssh/**', '~/.aws/**', '~/.config/gh/**', '~/.git-credentials', '~/.claude/.credentials.json', '~/AppData/Local/Google/Chrome/User Data/**', '~/AppData/Local/Microsoft/Edge/User Data/**', '~/AppData/Roaming/Mozilla/Firefox/**', '~/AppData/Local/Microsoft/Credentials/**', '~/AppData/Roaming/Microsoft/Credentials/**'].map((x) => `Read(${x})`).concat(['ACTIVA.json', '**/mision.json', '**/eventos.jsonl', '**/senales.jsonl', '**/evidencia/**'].map((x) => `Edit(${mis}/${x})`), `Edit(${mis.replace(/Misiones$/, 'Copias')}/**)`)),
 };
 fs.mkdirSync(path.dirname(dest), { recursive: true });
 fs.writeFileSync(dest + '.tmp', JSON.stringify({ ...viejo, permissions, hooks }, null, 2) + '\n'); fs.renameSync(dest + '.tmp', dest);

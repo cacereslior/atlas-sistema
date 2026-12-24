@@ -23,6 +23,11 @@ Un mensaje cuenta como suyo solo si Claude Code lo marca así en la transcripci�
 ## Permisos en una frase
 `delicado.mjs` escribe la pregunta a partir de la acción real: qué se borra, a quién se escribe o qué se publica. Una acción delicada va sola en su comando. Si no puede explicarse, se rechaza.
 
+## Copias antes de reemplazar
+Antes de cambiar un archivo que Git no tiene guardado en esa versión, `copias.mjs` deja una copia en `C:\ATLAS\Copias` durante 30 días. Cubre Write, Edit, `>`, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `curl -o`, `Set-Content`, `Out-File`, `Move-Item` y `Copy-Item`, si se sabe qué archivo tocan. Pregunta en vez de copiar si el archivo parece tener claves, pesa más de 200 MB, falla la copia o no queda espacio (2 GB en total, o menos de 5 GB libres en el disco). Avisa al 80 %. Nunca borra copias de menos de 30 días. Ver las copias: `node atlas.mjs copias [texto]`.
+
+No cubre los programas que cambian o borran archivos por dentro (`node limpiar.js`, `npm run`), ni comandos con rutas que no se pueden saber de antemano.
+
 ## Vigilante y cuota
 `vigilante.mjs` corre cada minuto como tarea de Windows, sin IA y sin ventana. Si la conversación de una misión se cerró, le escribe al mismo hilo por la nube un mensaje automático para que siga, sin abrir nada en la pantalla (si no era un hilo, abre una ventana minimizada); al tercer intento sin avance la bloquea. Nunca reanuda una misión cancelada ni una pausa de Lior. No toca las conversaciones que abrió la app de Claude. Lee la cuota con `/usage`, que no gasta. Al 94 % la misión hace su último guardado, se pausa y continúa sola tras el reinicio. Registro: `Misiones/vigilante.log`.
 
