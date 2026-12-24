@@ -1,0 +1,774 @@
+// ATLAS: misiones y verificador. Sin dependencias. Ver LEEME.md.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const PROGRAMA = fileURLToPath(import.meta.url);
+const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
+const MISIONES = path.join(RAIZ, 'Misiones');
+const PROYECTOS = path.join(RAIZ, 'Proyectos');
+const CEREBRO = path.join(RAIZ, 'Cerebro');
+const ACTIVA = path.join(MISIONES, 'ACTIVA.json');
+const SESIONES = path.join(MISIONES, 'sesiones');
+const MAX_FALLOS = 3;
+const MAX_CIERRES = 5; // Claude Code corta a las 8 continuaciones seguidas
+
+const TRANSICIONES = {
+  borrador: ['disenando', 'trabajando', 'pausada', 'cancelada'],
+  disenando: ['trabajando', 'esperando_lior', 'bloqueada', 'pausada', 'cancelada'],
+  trabajando: ['esperando_lior', 'por_revisar', 'bloqueada', 'pausada', 'terminada', 'cancelada'],
+  esperando_lior: ['disenando', 'trabajando', 'pausada', 'cancelada'],
+  por_revisar: ['trabajando', 'terminada', 'pausada', 'cancelada'],
+  bloqueada: ['disenando', 'trabajando', 'pausada', 'cancelada'],
+  pausada: ['borrador', 'disenando', 'trabajando', 'esperando_lior', 'por_revisar', 'bloqueada', 'cancelada'],
+  terminada: [],
+  cancelada: [],
+};
+
+// ---------- utilidades ----------
+class Falla extends Error {}
+const exigir = (ok, texto) => { if (!ok) throw new Falla(texto); };
+const ahora = () => new Date(Date.now() - 5 * 3600e3).toISOString().replace('Z', '-05:00'); // America/Guayaquil, sin horario de verano
+const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const leerJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+
+function escribir(archivo, texto) {
+  fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  const tmp = `${archivo}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, texto, 'utf8');
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(tmp, archivo); } catch (e) { if (i > 40) throw e; dormir(25); } // Windows: archivo abierto por otro
+  }
+}
+const escribirJson = (f, x) => escribir(f, JSON.stringify(x, null, 2) + '\n');
+
+const CLAVES = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)/g,
+  /\b(password|passwd|contraseña|clave|secret|token|api[_-]?key)(["']?\s*[:=]\s*["']?)([^\s"',;]{8,})/gi,
+];
+const ocultar = (t) => CLAVES.reduce((s, r, i) => s.replace(r, i === 2 ? '$1$2[OCULTO]' : '[OCULTO]'), String(t));
+const tieneClave = (t) => ocultar(t) !== String(t);
+
+function conCandado(fn) {
+  fs.mkdirSync(MISIONES, { recursive: true });
+  const c = path.join(MISIONES, '.candado');
+  for (let i = 0; ; i++) {
+    try { fs.closeSync(fs.openSync(c, 'wx')); break; } catch (e) {
+      if (e.code !== 'EEXIST' && e.code !== 'EPERM') throw e;
+      try { if (Date.now() - fs.statSync(c).mtimeMs > 10000) fs.rmSync(c, { force: true }); } catch {}
+      if (i > 200) throw new Falla('Otro proceso de ATLAS tiene ocupadas las misiones.');
+      dormir(25);
+    }
+  }
+  try { return fn(); } finally { fs.rmSync(c, { force: true }); }
+}
+
+// ---------- misiones ----------
+const carpeta = (id) => path.join(MISIONES, id);
+const leerActiva = () => leerJson(ACTIVA);
+const leerEventos = (id) => {
+  try { return fs.readFileSync(path.join(carpeta(id), 'eventos.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); }
+  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+};
+
+function cargar(id) {
+  exigir(/^[\w-]+$/.test(id || ''), 'Id de misión no válido.');
+  const m = leerJson(path.join(carpeta(id), 'mision.json'));
+  exigir(m, `No existe la misión ${id}.`);
+  return m;
+}
+
+function integra(m) {
+  let previo = null;
+  for (const e of leerEventos(m.id)) {
+    const { hash, ...resto } = e;
+    if (resto.previo !== previo || sha(JSON.stringify(resto)) !== hash) return false;
+    previo = hash;
+  }
+  return previo === m.hash_ultimo_evento && m.sello === sello(m);
+}
+const sello = ({ sello: _, ...m }) => sha(JSON.stringify(m));
+
+// Siempre dentro de conCandado: agrega el evento y guarda la misión
+function guardar(m, tipo, datos = {}) {
+  const e = { hora: ahora(), n: leerEventos(m.id).length + 1, tipo, ...datos, previo: m.hash_ultimo_evento };
+  e.hash = sha(JSON.stringify(e));
+  fs.mkdirSync(carpeta(m.id), { recursive: true });
+  fs.appendFileSync(path.join(carpeta(m.id), 'eventos.jsonl'), JSON.stringify(e) + '\n', 'utf8');
+  m.hash_ultimo_evento = e.hash;
+  m.sello = sello(m);
+  escribirJson(path.join(carpeta(m.id), 'mision.json'), m);
+  return e;
+}
+
+function pasar(m, estado, motivo = null) {
+  exigir(TRANSICIONES[m.estado]?.includes(estado), `Una misión "${m.estado}" no puede pasar a "${estado}".`);
+  const desde = m.estado;
+  if (['esperando_lior', 'pausada', 'bloqueada'].includes(estado) && !['esperando_lior', 'bloqueada'].includes(desde)) m.estado_previo = desde;
+  m.estado = estado;
+  m.motivo = motivo;
+  m.aviso = null;
+  m.cierres_negados = 0;
+  guardar(m, 'estado', { desde, a: estado, motivo });
+}
+
+function modificar(id, fn) {
+  return conCandado(() => {
+    const m = cargar(id);
+    exigir(integra(m), `El historial de ${id} no coincide con su estado: alguien cambió los archivos por fuera. No sigo; díselo a Lior.`);
+    return fn(m);
+  });
+}
+
+const idSesion = () => process.env.CLAUDE_CODE_SESSION_ID || null;
+function misionActiva(op) {
+  const id = op?.mision || leerActiva()?.mision;
+  exigir(id, 'No hay ninguna misión activa.');
+  return id;
+}
+const ultimo = (ev, ...tipos) => ev.findLast((e) => tipos.includes(e.tipo))?.n ?? 0;
+function exigirMensajeTras(m, ...tipos) {
+  const ev = leerEventos(m.id);
+  exigir(ultimo(ev, 'mensaje_lior') > ultimo(ev, ...tipos), 'Falta la respuesta de Lior. Muéstraselo, termina el turno y espera su mensaje.');
+}
+
+// Huella de los archivos del proyecto: si cambia, lo verificado caduca
+function huella(dir) {
+  const h = crypto.createHash('sha256');
+  const ver = (d) => {
+    let xs; try { xs = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const x of xs.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (x.name === '.git' || x.name === 'node_modules') continue;
+      const p = path.join(d, x.name);
+      if (x.isDirectory()) ver(p);
+      else if (x.isFile()) { const s = fs.statSync(p); h.update(`${path.relative(dir, p)}|${s.size}|${s.size < 5e6 ? sha(fs.readFileSync(p)) : s.mtimeMs}\n`); }
+    }
+  };
+  ver(dir);
+  return h.digest('hex');
+}
+const commitDe = (dir) => {
+  if (!fs.existsSync(path.join(dir, '.git'))) return null;
+  const r = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : null;
+};
+
+function faltantes(m) {
+  const h = huella(m.proyecto);
+  return m.condiciones.filter((c) => c.tipo !== 'lior').flatMap((c) =>
+    c.resultado !== 'pasa' ? [`${c.id} (${c.resultado}): ${c.texto}`]
+      : c.huella !== h ? [`${c.id} (caducada, el proyecto cambió después de verificar): ${c.texto}`] : []);
+}
+
+// ---------- verificador ----------
+function ejecutar(comando, cwd, segundos) {
+  return new Promise((listo) => {
+    const p = spawn(comando, { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let salida = '', vencio = false;
+    const sumar = (d) => { if (salida.length < 1e6) salida += d; };
+    p.stdout.on('data', sumar); p.stderr.on('data', sumar);
+    const t = setTimeout(() => {
+      vencio = true;
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); else p.kill('SIGKILL');
+    }, segundos * 1000);
+    p.on('error', (e) => { clearTimeout(t); listo({ codigo: -1, salida: String(e), vencio }); });
+    p.on('close', (codigo) => { clearTimeout(t); listo({ codigo, salida, vencio }); });
+  });
+}
+
+async function comprobar(m) {
+  const sello = ahora().slice(0, 19).replace(/:/g, '-');
+  const res = {};
+  for (const c of m.condiciones) {
+    if (c.tipo === 'lior') continue;
+    let r;
+    if (c.tipo === 'archivo') {
+      const f = path.resolve(m.proyecto, c.comprobacion);
+      const existe = fs.existsSync(f) && fs.statSync(f).isFile() && fs.statSync(f).size > 0;
+      const suma = existe ? sha(fs.readFileSync(f)) : null;
+      const bien = existe && (!c.sha256 || c.sha256 === suma);
+      r = { codigo: bien ? 0 : 1, vencio: false, salida: existe ? `${f}\nsha256 ${suma}${bien ? '' : `\nse esperaba ${c.sha256}`}` : `No existe o está vacío: ${f}` };
+    } else {
+      r = fs.existsSync(m.proyecto) ? await ejecutar(c.comprobacion, m.proyecto, c.limite_segundos) : { codigo: 1, vencio: false, salida: 'La carpeta del proyecto todavía no existe.' };
+    }
+    const pasa = r.codigo === 0 && !r.vencio;
+    const nombre = `${sello}-${c.id}.txt`;
+    escribir(path.join(carpeta(m.id), 'evidencia', nombre), ocultar(`hora: ${ahora()}\ncondición: ${c.id} ${c.texto}\ntipo: ${c.tipo}\ncomprobación: ${c.comprobacion}\ncódigo de salida: ${r.codigo}${r.vencio ? ` (pasó el límite de ${c.limite_segundos} s)` : ''}\nresultado: ${pasa ? 'pasa' : 'falla'}\n\n${r.salida}`));
+    res[c.id] = { pasa, evidencia: nombre, salida: ocultar(r.salida).trim().slice(-600) };
+  }
+  return { res, h: huella(m.proyecto), commit: commitDe(m.proyecto) };
+}
+
+function anotarResultados(m, { res, h, commit }) {
+  for (const c of m.condiciones) if (res[c.id]) Object.assign(c, { resultado: res[c.id].pasa ? 'pasa' : 'falla', evidencia: res[c.id].evidencia, huella: h, commit, hora: ahora() });
+}
+
+// ---------- respaldo del Cerebro ----------
+function respaldar(mensaje) {
+  if (!fs.existsSync(path.join(CEREBRO, '.git'))) return { estado: 'sin_repositorio' };
+  const g = (...a) => spawnSync('git', ['-C', CEREBRO, ...a], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 5e7, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
+  g('add', '-A');
+  const nuevo = g('diff', '--cached', '-U0').stdout.split('\n').filter((l) => l.startsWith('+') && tieneClave(l));
+  if (nuevo.length) { g('reset', '-q'); return { estado: 'sospechoso', detalle: `${nuevo.length} línea(s) parecen contener una clave. No se subió nada.` }; }
+  if (g('diff', '--cached', '--quiet').status !== 0) {
+    const c = g('commit', '-q', '-m', mensaje);
+    if (c.status !== 0) return { estado: 'error', detalle: ocultar(c.stderr).slice(0, 300) };
+  }
+  const p = g('push', '-q', 'origin', 'HEAD');
+  return p.status === 0 ? { estado: 'subido', commit: g('rev-parse', '--short', 'HEAD').stdout.trim() } : { estado: 'pendiente', detalle: ocultar(p.stderr || 'sin respuesta').slice(0, 300) };
+}
+
+// ---------- maquetas ----------
+async function capturar(destino, url, { ancho, alto, movil }) {
+  const chrome = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean).map((b) => path.join(b, 'Google/Chrome/Application/chrome.exe')).find((f) => fs.existsSync(f));
+  exigir(chrome, 'No encuentro Google Chrome.');
+  const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-chrome-'));
+  const p = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${perfil}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio', 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+  try {
+    const f = path.join(perfil, 'DevToolsActivePort');
+    let puerto;
+    for (let i = 0; i < 200 && !puerto; i++) { await new Promise((r) => setTimeout(r, 100)); try { puerto = fs.readFileSync(f, 'utf8').split('\n')[0]; } catch {} }
+    exigir(puerto, 'Chrome no arrancó.');
+    const pag = (await (await fetch(`http://127.0.0.1:${puerto}/json`)).json()).find((x) => x.type === 'page');
+    const ws = new WebSocket(pag.webSocketDebuggerUrl);
+    await new Promise((ok, mal) => { ws.onopen = ok; ws.onerror = () => mal(new Falla('No pude hablar con Chrome.')); });
+    let n = 0; const espera = new Map(); let cargada; const carga = new Promise((r) => { cargada = r; });
+    ws.onmessage = (e) => { const d = JSON.parse(e.data); if (d.id) { const q = espera.get(d.id); espera.delete(d.id); d.error ? q.mal(new Falla(d.error.message)) : q.ok(d.result); } else if (d.method === 'Page.loadEventFired') cargada(); };
+    const cdp = (method, params = {}) => new Promise((ok, mal) => { espera.set(++n, { ok, mal }); ws.send(JSON.stringify({ id: n, method, params })); });
+    await cdp('Page.enable');
+    await cdp('Emulation.setDeviceMetricsOverride', { width: ancho, height: alto, deviceScaleFactor: movil ? 3 : 1.5, mobile: movil });
+    const nav = await cdp('Page.navigate', { url });
+    exigir(!nav.errorText, `No se pudo abrir ${url}: ${nav.errorText}`);
+    await Promise.race([carga, new Promise((r) => setTimeout(r, 20000))]);
+    await cdp('Runtime.evaluate', { expression: 'document.fonts.ready.then(()=>1)', awaitPromise: true });
+    await new Promise((r) => setTimeout(r, 800));
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.writeFileSync(destino, Buffer.from(data, 'base64'));
+    await cdp('Browser.close').catch(() => {});
+    ws.close();
+  } finally {
+    if (p.exitCode === null) spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
+    for (let i = 0; i < 20; i++) { try { fs.rmSync(perfil, { recursive: true, force: true }); break; } catch { dormir(100); } }
+  }
+}
+
+// ---------- texto para Lior y para Claude ----------
+const MARCA = { pasa: '✓', falla: '✗', pendiente: '○' };
+function resumen(m, corto = false) {
+  const l = [`Misión: ${m.titulo} (${m.id})`, `Estado: ${m.estado}${m.motivo ? `. ${m.motivo}` : ''}`, `Proyecto: ${m.proyecto}`];
+  if (!corto) l.push(`Pedido: ${m.orden_original.slice(0, 600)}`);
+  for (const c of m.condiciones) l.push(`${MARCA[c.resultado]} ${c.id} [${c.tipo}] ${c.texto}`);
+  if (m.visual) l.push(m.diseno.aprobada ? `Diseño aprobado: versión ${m.diseno.aprobada.version}` : `Maquetas: ${m.diseno.maquetas.length ? `versión ${m.diseno.version}, sin aprobar` : 'ninguna todavía'}`);
+  for (const x of m.mensajes_pendientes) l.push(`Mensaje de Lior sin atender (${x.n}): ${x.texto.slice(0, 300)}`);
+  return l.join('\n');
+}
+const cola = () => { try { return fs.readdirSync(MISIONES).filter((d) => /^\d{4}-/.test(d)).map((d) => leerJson(path.join(carpeta(d), 'mision.json'))).filter((m) => m && m.en_cola); } catch { return []; } };
+
+// ---------- órdenes ----------
+const ORDENES = {
+  nueva(op) {
+    const ses = idSesion();
+    const guardado = ses && leerJson(path.join(SESIONES, `${ses}.json`));
+    const orden = op.orden || guardado?.ultimo_mensaje;
+    exigir(op.titulo, 'Falta --titulo.');
+    exigir(orden, 'No tengo el mensaje original de Lior. Pásalo completo con --orden.');
+    return conCandado(() => {
+      const act = leerActiva();
+      const otra = act && cargar(act.mision);
+      const enCola = !!otra && !['terminada', 'cancelada'].includes(otra.estado);
+      const corto = op.titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'mision';
+      let id = `${ahora().slice(0, 10)}-${corto}`;
+      for (let i = 2; fs.existsSync(carpeta(id)); i++) id = `${ahora().slice(0, 10)}-${corto}-${i}`;
+      const m = {
+        id, titulo: op.titulo, orden_original: orden, orden_literal: !op.orden, estado: 'borrador', estado_previo: null, revision: 1, session_id: ses, modelo: 'claude-opus-5-6',
+        proyecto: path.resolve(PROYECTOS, op.proyecto || corto), visual: !!op.visual, enlazada_con: op.enlaza || null, en_cola: enCola,
+        diseno: { version: 0, maquetas: [], aprobada: null }, condiciones: [], mensajes_pendientes: [], fallos_sin_avance: 0, ultimo_fallo: null, cierres_negados: 0,
+        respaldo: null, aviso: null, motivo: null, creada: ahora(), hash_ultimo_evento: null,
+      };
+      exigir(m.proyecto.startsWith(PROYECTOS + path.sep), 'El proyecto debe estar dentro de Proyectos.');
+      if (m.visual) m.condiciones.push(nuevaCondicion(m, { texto: 'Lior da el visto bueno al resultado, comparado con la maqueta aprobada', tipo: 'lior' }));
+      guardar(m, 'creada', { orden });
+      if (enCola) return `Ya hay una misión activa (${act.mision}). Esta quedó en la cola: ${id}. Díselo a Lior.`;
+      escribirJson(ACTIVA, { mision: id, session_id: ses });
+      return `Creada ${id}, en borrador. Proyecto: ${m.proyecto}\nAhora agrega las condiciones con "condicion", muéstraselas a Lior en palabras sencillas y termina el turno para esperar su sí. Todavía no puedes trabajar.`;
+    });
+  },
+
+  condicion(op) {
+    return modificar(misionActiva(op), (m) => {
+      exigir(!['terminada', 'cancelada', 'esperando_lior', 'pausada'].includes(m.estado), `La misión está ${m.estado}.`);
+      const c = nuevaCondicion(m, op);
+      m.condiciones.push(c);
+      if (m.estado !== 'borrador') m.revision++;
+      guardar(m, 'condicion', { condicion: c, revision: m.revision });
+      return `Agregada ${c.id} [${c.tipo}]: ${c.texto}${m.estado === 'por_revisar' ? '\nUsa "cambios" para volver a trabajar.' : ''}`;
+    });
+  },
+
+  quitar(op) {
+    return modificar(misionActiva(op), (m) => {
+      const c = m.condiciones.find((x) => x.id === op._[0]);
+      exigir(c, 'No existe esa condición.');
+      exigir(['borrador', 'disenando', 'trabajando'].includes(m.estado), `La misión está ${m.estado}.`);
+      if (m.estado !== 'borrador') { m.revision++; exigir(op.motivo, 'Falta --motivo.'); }
+      m.condiciones = m.condiciones.filter((x) => x !== c);
+      guardar(m, 'condicion_quitada', { condicion: c, motivo: op.motivo || null, revision: m.revision });
+      return `Quitada ${c.id}.`;
+    });
+  },
+
+  async iniciar(op) {
+    const id = misionActiva(op);
+    const m0 = cargar(id);
+    exigir(m0.estado === 'borrador', `La misión está ${m0.estado}, no en borrador.`);
+    exigir(m0.condiciones.some((c) => c.tipo !== 'lior'), 'Falta al menos una condición que se pueda comprobar.');
+    exigirMensajeTras(m0, 'creada', 'condicion', 'condicion_quitada');
+    const r = await comprobar(m0);
+    return modificar(id, (m) => {
+      exigir(m.estado === 'borrador', `La misión está ${m.estado}.`);
+      anotarResultados(m, r);
+      const ya = m.condiciones.filter((c) => c.resultado === 'pasa').map((c) => c.id);
+      m.session_id = idSesion() || m.session_id;
+      m.mensajes_pendientes = [];
+      escribirJson(ACTIVA, { mision: id, session_id: m.session_id });
+      fs.mkdirSync(m.proyecto, { recursive: true });
+      guardar(m, 'comprobacion_previa', { ya_pasaban: ya });
+      pasar(m, m.visual ? 'disenando' : 'trabajando');
+      const aviso = ya.length ? `\nATENCIÓN: ${ya.join(', ')} ya pasaba antes de empezar. Puede que no compruebe nada: cámbiala, salvo que proteja algo que ya funcionaba.` : '';
+      return (m.visual
+        ? `Empieza el diseño. Lee Visual, Estándar de diseño e Ideas de diseño en el Cerebro. Escribe la maqueta en ${path.join(carpeta(id), 'diseno', 'boceto')} y captúrala con "maqueta". No puedes tocar el proyecto hasta que Lior apruebe.`
+        : 'Ya puedes trabajar. Cuando termines, usa "verificar".') + aviso;
+    });
+  },
+
+  async maqueta(op) {
+    const id = misionActiva(op);
+    const m0 = cargar(id);
+    exigir(m0.estado === 'disenando', `Las maquetas se hacen en diseño; la misión está ${m0.estado}.`);
+    const base = path.join(carpeta(id), 'diseno');
+    const html = path.resolve(base, 'boceto', op._[0] || '');
+    exigir(html.startsWith(path.join(base, 'boceto') + path.sep) && fs.existsSync(html), `Pasa un archivo HTML que esté en ${path.join(base, 'boceto')}.`);
+    const nombre = (op.nombre || 'inicio').replace(/[^\w-]/g, '');
+    const ev = leerEventos(id);
+    const version = m0.diseno.version === 0 || ultimo(ev, 'mensaje_lior') > ultimo(ev, 'maqueta') ? m0.diseno.version + 1 : m0.diseno.version;
+    const archivo = `v${version}-${nombre}-${op.movil ? 'celular' : 'pc'}.png`;
+    await capturar(path.join(base, archivo), pathToFileURL(html).href, op.movil ? { ancho: 393, alto: 852, movil: true } : { ancho: 1440, alto: 900, movil: false });
+    fs.cpSync(path.join(base, 'boceto'), path.join(base, `v${version}-fuente`), { recursive: true });
+    return modificar(id, (m) => {
+      m.diseno.version = version;
+      m.diseno.maquetas = m.diseno.maquetas.filter((x) => x.archivo !== archivo).concat({ version, archivo, sha256: sha(fs.readFileSync(path.join(base, archivo))) });
+      m.aviso = null;
+      m.mensajes_pendientes = [];
+      guardar(m, 'maqueta', { version, archivo });
+      return `Guardada ${path.join(base, archivo)}\nMírala tú primero. Cuando estén todas, envíalas con SendUserFile, avisa con PushNotification y termina el turno.`;
+    });
+  },
+
+  'aprobar-diseno'(op) {
+    return modificar(misionActiva(op), (m) => {
+      exigir(m.estado === 'disenando', `La misión está ${m.estado}.`);
+      const version = Number(op._[0] || m.diseno.version);
+      const maquetas = m.diseno.maquetas.filter((x) => x.version === version);
+      exigir(maquetas.length, 'No hay maquetas de esa versión.');
+      exigirMensajeTras(m, 'maqueta');
+      for (const x of maquetas) exigir(sha(fs.readFileSync(path.join(carpeta(m.id), 'diseno', x.archivo))) === x.sha256, `${x.archivo} cambió después de mostrarse.`);
+      m.diseno.aprobada = { version, maquetas, hora: ahora() };
+      m.mensajes_pendientes = [];
+      guardar(m, 'diseno_aprobado', { version });
+      pasar(m, 'trabajando');
+      return `Diseño ${version} aprobado. Constrúyelo igual a la maqueta. Al terminar, saca la captura con "captura" y usa "verificar".`;
+    });
+  },
+
+  async captura(op) {
+    const id = misionActiva(op);
+    const m = cargar(id);
+    exigir(m.estado === 'trabajando', `La misión está ${m.estado}.`);
+    const x = op._[0] || '';
+    const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(x);
+    const f = path.resolve(m.proyecto, x);
+    exigir(local || (f.startsWith(m.proyecto + path.sep) && fs.existsSync(f)), 'Pasa un archivo del proyecto o una dirección de localhost.');
+    const destino = path.join(carpeta(id), 'evidencia', `final-${(op.nombre || 'inicio').replace(/[^\w-]/g, '')}-${op.movil ? 'celular' : 'pc'}.png`);
+    await capturar(destino, local ? x : pathToFileURL(f).href, op.movil ? { ancho: 393, alto: 852, movil: true } : { ancho: 1440, alto: 900, movil: false });
+    modificar(id, (n) => { guardar(n, 'captura_final', { archivo: path.basename(destino) }); });
+    return `Guardada ${destino}`;
+  },
+
+  async verificar(op) {
+    const id = misionActiva(op);
+    const m0 = cargar(id);
+    exigir(m0.estado === 'trabajando', `Solo se verifica trabajando; la misión está ${m0.estado}.`);
+    const r = await comprobar(m0);
+    return modificar(id, (m) => {
+      exigir(m.estado === 'trabajando' && m.revision === m0.revision, 'La misión cambió mientras se verificaba. Verifica otra vez.');
+      anotarResultados(m, r);
+      const mal = m.condiciones.filter((c) => c.resultado === 'falla' && c.tipo !== 'lior').map((c) => c.id);
+      const firma = mal.join(',');
+      m.fallos_sin_avance = !mal.length ? 0 : firma === m.ultimo_fallo ? m.fallos_sin_avance + 1 : 1;
+      m.ultimo_fallo = firma || null;
+      m.aviso = null; m.respaldo = null;
+      guardar(m, 'verificacion', { fallan: mal, huella: r.h, commit: r.commit });
+      const detalle = m.condiciones.filter((c) => r.res[c.id]).map((c) => `${MARCA[c.resultado]} ${c.id} ${c.texto}${c.resultado === 'falla' ? `\n   ${r.res[c.id].salida.replace(/\n/g, '\n   ')}` : ''}`).join('\n');
+      if (m.fallos_sin_avance >= MAX_FALLOS) {
+        pasar(m, 'bloqueada', `Fallaron tres veces seguidas las mismas condiciones: ${firma}.`);
+        return `${detalle}\n\nBLOQUEADA tras tres fallos iguales. No sigas intentando. Avisa con PushNotification y explica a Lior qué pasa y qué opciones hay.`;
+      }
+      return `${detalle}\n\n${mal.length ? `Faltan ${mal.join(', ')}. Fallo ${m.fallos_sin_avance} de ${MAX_FALLOS} sin avanzar.` : 'Todo lo comprobable pasa. Escribe la nota del proyecto en el Cerebro y usa "cerrar".'}`;
+    });
+  },
+
+  cerrar(op) {
+    const id = misionActiva(op);
+    const m0 = cargar(id);
+    exigir(m0.estado === 'trabajando', `La misión está ${m0.estado}.`);
+    const f = faltantes(m0);
+    exigir(!f.length, `Todavía no se puede cerrar:\n${f.join('\n')}`);
+    exigir(!m0.mensajes_pendientes.length, `Quedan mensajes de Lior sin atender: ${m0.mensajes_pendientes.map((x) => x.n).join(', ')}. Cúmplelos y usa "atender <n> --nota".`);
+    if (m0.visual) exigir(ultimo(leerEventos(id), 'captura_final') > ultimo(leerEventos(id), 'diseno_aprobado'), 'Falta la captura del resultado: usa "captura".');
+    const nota = path.join(CEREBRO, '02-Proyectos', `${path.basename(m0.proyecto)}.md`);
+    exigir(fs.existsSync(nota) && fs.statSync(nota).mtimeMs > Date.parse(m0.creada), `Falta la nota ${nota}: qué pidió Lior, qué se entregó, dónde está, qué se comprobó y qué quedó limitado.`);
+    const r = respaldar(`Cierra la misión: ${m0.titulo}`);
+    return modificar(id, (m) => {
+      m.respaldo = { ...r, hora: ahora() };
+      m.aviso = null;
+      guardar(m, 'respaldo', r);
+      return `Respaldo del Cerebro: ${r.estado}${r.detalle ? `. ${r.detalle}` : ''}\n${r.estado === 'subido' ? '' : 'Díselo a Lior. '}Ahora envía PushNotification con el resultado${m.visual ? ', manda la captura final junto a la maqueta aprobada' : ''} y termina con un resumen corto.`;
+    });
+  },
+
+  atender(op) {
+    return modificar(misionActiva(op), (m) => {
+      const n = Number(op._[0]);
+      exigir(m.mensajes_pendientes.some((x) => x.n === n), 'No hay un mensaje pendiente con ese número.');
+      exigir(op.nota, 'Falta --nota: qué hiciste con ese mensaje.');
+      m.mensajes_pendientes = m.mensajes_pendientes.filter((x) => x.n !== n);
+      guardar(m, 'mensaje_atendido', { mensaje: n, nota: op.nota });
+      return `Mensaje ${n} atendido.`;
+    });
+  },
+
+  preguntar(op) { return detener(op, 'esperando_lior'); },
+  bloquear(op) { return detener(op, 'bloqueada'); },
+
+  aprobar(op) {
+    const id = misionActiva(op);
+    const salida = modificar(id, (m) => {
+      exigir(m.estado === 'por_revisar', `La misión está ${m.estado}, no por revisar.`);
+      exigirMensajeTras(m, 'estado');
+      const f = faltantes(m);
+      exigir(!f.length, `Algo cambió después de verificar:\n${f.join('\n')}`);
+      for (const c of m.condiciones) if (c.tipo === 'lior') Object.assign(c, { resultado: 'pasa', hora: ahora() });
+      pasar(m, 'terminada', 'Aprobada por Lior.');
+      soltar(id);
+      return 'Aprobada por Lior y terminada.';
+    });
+    return `${salida}\nRespaldo del Cerebro: ${respaldar('Registra una misión aprobada').estado}`;
+  },
+
+  cambios(op) {
+    return modificar(misionActiva(op), (m) => {
+      exigir(m.estado === 'por_revisar', `La misión está ${m.estado}.`);
+      exigirMensajeTras(m, 'estado');
+      pasar(m, 'trabajando', 'Lior pidió cambios.');
+      return 'De vuelta a trabajar. Agrega una condición por cada cambio pedido.';
+    });
+  },
+
+  pausar(op) {
+    return modificar(misionActiva(op), (m) => { pasar(m, 'pausada', 'Lior la pausó.'); return 'Pausada. No hagas nada hasta que Lior la reanude.'; });
+  },
+  reanudar(op) {
+    return modificar(misionActiva(op), (m) => {
+      exigir(m.estado === 'pausada', m.estado === 'cancelada' ? 'Una misión cancelada no se reanuda. Ofrécele a Lior crear otra.' : `La misión está ${m.estado}, no pausada.`);
+      exigirMensajeTras(m, 'estado');
+      pasar(m, m.estado_previo || 'borrador');
+      m.mensajes_pendientes = [];
+      guardar(m, 'reanudada');
+      return `Reanudada: ${m.estado}.`;
+    });
+  },
+  cancelar(op) {
+    return modificar(misionActiva(op), (m) => {
+      pasar(m, 'cancelada', 'Lior la canceló.');
+      return 'Cancelada. No se reanuda nunca; los archivos quedan en disco. Si Lior quiere retomarlo, ofrécele crear otra misión.';
+    });
+  },
+
+  // Une la misión a esta conversación, o activa una de la cola
+  tomar(op) {
+    const id = op._[0] || misionActiva(op);
+    const ses = idSesion();
+    exigir(ses, 'No sé qué conversación es esta.');
+    const act = leerActiva();
+    if (act && act.mision !== id) exigir(['terminada', 'cancelada'].includes(cargar(act.mision).estado), `Primero hay que cerrar ${act.mision}.`);
+    return modificar(id, (m) => {
+      exigir(!['terminada', 'cancelada'].includes(m.estado), `La misión está ${m.estado}.`);
+      Object.assign(m, { session_id: ses, en_cola: false });
+      guardar(m, 'tomada', { session_id: ses });
+      escribirJson(ACTIVA, { mision: id, session_id: ses });
+      return resumen(m);
+    });
+  },
+
+  estado(op) {
+    const l = [];
+    const id = op._[0] || leerActiva()?.mision;
+    if (!id) l.push('No hay ninguna misión activa.');
+    else { const m = cargar(id); l.push(resumen(m)); if (!integra(m)) l.push('ALERTA: el historial no coincide con el estado. Alguien cambió los archivos por fuera.'); }
+    for (const m of cola()) l.push(`En cola: ${m.titulo} (${m.id})`);
+    return l.join('\n');
+  },
+
+  respaldar() { const r = respaldar('Respaldo del Cerebro'); return `Respaldo del Cerebro: ${r.estado}${r.detalle ? `. ${r.detalle}` : ''}`; },
+};
+
+function nuevaCondicion(m, op) {
+  const tipo = op.tipo || 'comando';
+  exigir(['comando', 'archivo', 'lior'].includes(tipo), 'El tipo es comando, archivo o lior.');
+  exigir(op.texto, 'Falta --texto.');
+  exigir(tipo === 'lior' || op.comprobacion, 'Falta --comprobacion.');
+  const n = Math.max(0, ...m.condiciones.map((c) => +c.id.slice(1)), m.ultima_condicion || 0) + 1;
+  m.ultima_condicion = n;
+  return { id: `C${n}`, texto: op.texto, tipo, comprobacion: op.comprobacion || null, ...(op.sha256 && { sha256: op.sha256.toLowerCase() }), limite_segundos: Math.min(Number(op.limite) || 60, 540), resultado: 'pendiente', evidencia: null };
+}
+function detener(op, estado) {
+  exigir(op._[0], 'Falta el motivo, entre comillas.');
+  return modificar(misionActiva(op), (m) => { pasar(m, estado, op._[0]); return `La misión quedó en ${estado}. Avisa con PushNotification, explícaselo a Lior y termina el turno.`; });
+}
+function soltar(id) { if (leerActiva()?.mision === id) fs.rmSync(ACTIVA, { force: true }); }
+
+// ---------- hooks ----------
+const LECTURA = new Set(['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill', 'AskUserQuestion', 'ToolSearch', 'PushNotification', 'SendUserFile']);
+const ESCRITURA = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const TERMINAL = new Set(['Bash', 'PowerShell']);
+const PROHIBIDAS = new Set(['CronCreate', 'ScheduleWakeup', 'RemoteTrigger', 'Agent', 'Task']);
+const PIDE_PERMISO = new Set(['aprobar', 'aprobar-diseno', 'reanudar', 'cancelar', 'quitar', 'tomar']);
+const norma = (p) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
+const dentro = (p, d) => norma(p) === norma(d) || norma(p).startsWith(norma(d) + '/');
+
+// Devuelve la orden si el comando es solo una llamada a este programa; si no, null
+function ordenAtlas(comando) {
+  const c = String(comando || '').trim();
+  const sinSimples = c.replace(/'[^']*'/g, "''");
+  if (/[`\n\r]|\$[({]/.test(sinSimples)) return null;
+  if (/[;&|<>]/.test(sinSimples.replace(/"(?:\\.|[^"\\])*"/g, '""'))) return null;
+  const m = c.match(/^node(?:\.exe)?\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s+([a-z-]+)(?:\s|$)/);
+  if (!m) return null;
+  let p = m[1] || m[2] || m[3];
+  if (/^\/[a-z]\//i.test(p)) p = `${p[1]}:${p.slice(2)}`;
+  return norma(p) === norma(PROGRAMA) ? m[4] : null;
+}
+
+const senalesDe = (id) => path.join(carpeta(id), 'senales.jsonl');
+const senal = (id, x) => fs.appendFileSync(senalesDe(id), JSON.stringify(x) + '\n', 'utf8');
+const leerSenales = (id) => { try { return fs.readFileSync(senalesDe(id), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+const breve = (e) => ocultar(`${e.tool_name}: ${e.tool_input?.command || e.tool_input?.file_path || JSON.stringify(e.tool_input ?? {})}`).slice(0, 200);
+
+function esperarPorNo(id, que) {
+  return modificar(id, (m) => {
+    if (!['trabajando', 'disenando'].includes(m.estado)) return;
+    guardar(m, 'negativa', { que });
+    pasar(m, 'esperando_lior', `Lior dijo que no a: ${que}`);
+  });
+}
+
+const esAutomatico = (t) => /^\s*(\[VIGILANTE\]|<(?!pasted_content)|Another Claude session sent|A message from this project)/.test(t);
+
+const HOOKS = {
+  SessionStart(e, mia, activa) {
+    if (!activa) { const c = cola(); return c.length ? `ATLAS: no hay misión activa. En cola: ${c.map((m) => m.titulo).join('; ')}.` : ''; }
+    if (!mia) return `ATLAS: hay una misión activa en otra conversación ("${activa.titulo}", ${activa.estado}). Aquí puedes contestar preguntas. No trabajes en ella salvo que Lior pida continuarla aquí; entonces usa "tomar".`;
+    return `MISIÓN ACTIVA\n${resumen(activa)}`.slice(0, 2500);
+  },
+
+  UserPromptSubmit(e, mia, activa) {
+    if (esAutomatico(e.prompt || '')) return '';
+    const texto = ocultar(e.prompt || '');
+    escribirJson(path.join(SESIONES, `${e.session_id}.json`), { ultimo_mensaje: texto, hora: ahora() });
+    if (!mia) return '';
+    return modificar(activa.id, (m) => {
+      if (['terminada'].includes(m.estado)) return '';
+      const antes = m.estado, motivo = m.motivo;
+      const ev = guardar(m, 'mensaje_lior', { texto });
+      if (['trabajando', 'disenando', 'esperando_lior', 'bloqueada'].includes(antes)) { m.mensajes_pendientes.push({ n: ev.n, texto }); guardar(m, 'mensaje_pendiente', { mensaje: ev.n }); }
+      if (antes === 'esperando_lior' || antes === 'bloqueada') {
+        m.fallos_sin_avance = 0; m.ultimo_fallo = null;
+        pasar(m, m.estado_previo || 'trabajando');
+        return `ATLAS: la misión estaba detenida (${motivo}). Este mensaje de Lior quita la espera. Haz lo que diga aquí. Lo que negó sigue negado, salvo que ahora lo autorice. Si no queda claro qué quiere, usa "preguntar". Mensaje ${ev.n}: al cumplirlo, usa "atender ${ev.n} --nota".`;
+      }
+      return {
+        borrador: 'ATLAS: la misión está en borrador. Si Lior acepta las condiciones, usa "iniciar". Si pide cambios, ajústalas y muéstralas otra vez. No trabajes antes.',
+        disenando: `ATLAS: misión en diseño. Si Lior aprueba la maqueta, usa "aprobar-diseno". Si pide cambios, haz otra versión. No construyas todavía.`,
+        trabajando: `ATLAS: mensaje ${ev.n} guardado en la misión. Si es una corrección, agrégala como condición, cúmplela y usa "atender ${ev.n} --nota". Si es una pregunta, contéstala y atiéndela. Si es otra tarea, créala con "nueva" para que quede en la cola.`,
+        por_revisar: 'ATLAS: misión por revisar. Si Lior la aprueba, usa "aprobar". Si pide cambios, usa "cambios".',
+        pausada: 'ATLAS: misión pausada. Solo se sigue si Lior pide reanudarla ahora, con "reanudar".',
+        cancelada: 'ATLAS: esta misión está cancelada y no se reanuda. Si Lior pide seguir, explícaselo y ofrécele crear otra misión. No la crees hasta que diga que sí.',
+      }[m.estado] || '';
+    });
+  },
+
+  PreToolUse(e, mia, activa) {
+    const orden = TERMINAL.has(e.tool_name) ? ordenAtlas(e.tool_input?.command) : null;
+    const decidir = (d, r) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d, permissionDecisionReason: r } });
+    const ruta = e.tool_input?.file_path || e.tool_input?.notebook_path;
+    const abs = ruta && path.resolve(e.cwd || RAIZ, ruta);
+    const enDiseno = (id) => dentro(abs, path.join(carpeta(id), 'diseno', 'boceto'));
+    // Protección de los archivos de estado, para cualquier conversación abierta en ATLAS
+    if (ESCRITURA.has(e.tool_name) && abs && dentro(abs, MISIONES) && !(mia && activa.estado === 'disenando' && enDiseno(activa.id)))
+      return decidir('deny', 'Los archivos de Misiones solo los cambia el programa de ATLAS.');
+    if (TERMINAL.has(e.tool_name) && !orden && /mision\.json|eventos\.jsonl|senales\.jsonl|ACTIVA\.json/i.test(e.tool_input?.command || ''))
+      return decidir('deny', 'Los archivos de estado solo los toca el programa. Para verlos usa "estado".');
+    if (orden === 'hook') return decidir('deny', '"hook" solo lo llama Claude Code.');
+    if (!mia) return PIDE_PERMISO.has(orden) ? decidir('ask', `Lior decide: ${orden}`) : '';
+
+    const id = activa.id;
+    const negar = (r) => { senal(id, { t: 'ATLAS_NEGO', id: e.tool_use_id }); return decidir('deny', r); };
+    senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name });
+    if (!['terminada', 'cancelada'].includes(activa.estado) && PROHIBIDAS.has(e.tool_name)) return negar('En una misión trabaja un solo Claude y sin tareas programadas.');
+    if (orden) {
+      if (PIDE_PERMISO.has(orden) || (orden === 'condicion' && activa.estado !== 'borrador')) {
+        senal(id, { t: 'PERMISO', id: e.tool_use_id, tool: e.tool_name, que: breve(e) }); // un "ask" del hook no siempre genera PermissionRequest
+        return decidir('ask', `ATLAS necesita tu sí para: ${orden}`);
+      }
+      return '';
+    }
+    if (['esperando_lior', 'pausada', 'cancelada'].includes(activa.estado)) {
+      if (['PushNotification', 'ToolSearch'].includes(e.tool_name)) return '';
+      return negar(`Misión ${activa.estado}: ${activa.motivo || ''} No hagas nada más. Termina el turno y espera a Lior.`);
+    }
+    if (activa.estado === 'trabajando') return '';
+    if (LECTURA.has(e.tool_name)) return '';
+    if (activa.estado === 'disenando') {
+      if (ESCRITURA.has(e.tool_name) && abs && enDiseno(id)) return '';
+      return negar(`Todavía se está diseñando. Solo puedes escribir en ${path.join(carpeta(id), 'diseno', 'boceto')} y usar el programa de ATLAS. El proyecto se construye cuando Lior apruebe la maqueta.`);
+    }
+    return negar(`La misión está en "${activa.estado}". Ahora solo puedes leer y usar el programa de ATLAS.`);
+  },
+
+  PermissionRequest(e, mia, activa) {
+    if (mia && e.tool_name !== 'AskUserQuestion') senal(activa.id, { t: 'PERMISO', tool: e.tool_name, que: breve(e) });
+    return '';
+  },
+  PermissionDenied(e, mia, activa) { if (mia) senal(activa.id, { t: 'CLASIFICADOR', id: e.tool_use_id, que: breve(e) }); return ''; },
+  PostToolUseFailure(e, mia, activa) { if (mia) senal(activa.id, { t: 'HECHO', id: e.tool_use_id }); return ''; },
+  PostToolUse(e, mia, activa) {
+    if (!mia) return '';
+    senal(activa.id, { t: 'HECHO', id: e.tool_use_id });
+    if (e.tool_name === 'PushNotification' || e.tool_name === 'SendUserFile') modificar(activa.id, (m) => {
+      const r = ocultar(typeof e.tool_response === 'string' ? e.tool_response : JSON.stringify(e.tool_response ?? null)).slice(0, 500);
+      if (e.tool_name === 'PushNotification') m.aviso = { mensaje: ocultar(e.tool_input?.message || ''), respuesta: r, hora: ahora() };
+      guardar(m, e.tool_name === 'PushNotification' ? 'aviso' : 'archivos_enviados', { entrada: ocultar(JSON.stringify(e.tool_input)).slice(0, 500), respuesta: r });
+    });
+    return '';
+  },
+
+  PostToolBatch(e, mia, activa) {
+    if (!mia) return '';
+    const s = leerSenales(activa.id);
+    const lote = s.slice(s.findLastIndex((x) => x.t === 'LOTE') + 1);
+    senal(activa.id, { t: 'LOTE' });
+    const con = (t) => new Set(lote.filter((x) => x.t === t).map((x) => x.id));
+    const hecho = con('HECHO'), otros = new Set([...con('CLASIFICADOR'), ...con('ATLAS_NEGO')]);
+    const pedidos = lote.filter((x) => x.t === 'PERMISO');
+    const no = (e.tool_calls || []).filter((c) => !hecho.has(c.tool_use_id) && !otros.has(c.tool_use_id) && c.tool_name !== 'AskUserQuestion' && pedidos.some((p) => (p.id ? p.id === c.tool_use_id : p.tool === c.tool_name)));
+    if (!no.length) return '';
+    const que = no.map(breve).join(' | ').slice(0, 400);
+    esperarPorNo(activa.id, que);
+    return { continue: false, stopReason: `ATLAS se detuvo: Lior dijo que no a "${que}". Espero tu mensaje para seguir.` };
+  },
+
+  Interrupt(e, mia, activa) {
+    if (!mia || !['trabajando', 'disenando'].includes(activa.estado)) return '';
+    const s = leerSenales(activa.id);
+    const p = s.slice(s.findLastIndex((x) => x.t === 'LOTE') + 1).findLast((x) => x.t === 'PERMISO');
+    senal(activa.id, { t: 'LOTE' });
+    if (e.reason === 'permission_denied') esperarPorNo(activa.id, p?.que || 'un permiso');
+    else if (e.source === 'user') modificar(activa.id, (m) => { if (['trabajando', 'disenando'].includes(m.estado)) pasar(m, 'esperando_lior', 'Lior interrumpió el trabajo.'); });
+    return '';
+  },
+
+  Stop(e, mia, activa) {
+    if (!mia) return '';
+    if ((e.background_tasks || []).some((t) => t.status === 'running')) return '';
+    return modificar(activa.id, (m) => {
+      const ev = leerEventos(m.id);
+      const seguir = (reason) => {
+        m.cierres_negados = (m.cierres_negados || 0) + 1;
+        if (m.cierres_negados > MAX_CIERRES) {
+          if (['trabajando', 'disenando'].includes(m.estado)) pasar(m, 'bloqueada', 'Claude intentó terminar varias veces sin cumplir lo que falta.');
+          else guardar(m, 'cierre_sin_aviso');
+          return { systemMessage: `ATLAS: ${m.titulo} quedó ${m.estado}. ${reason}` };
+        }
+        guardar(m, 'cierre_negado', { motivo: reason });
+        return { decision: 'block', reason };
+      };
+      const pedirAviso = 'Falta avisar a Lior: usa PushNotification (si no la ves, cárgala con ToolSearch "select:PushNotification") y termina.';
+      const lioRespondio = ultimo(ev, 'mensaje_lior') > ultimo(ev, 'estado');
+      if (['borrador', 'pausada', 'cancelada', 'terminada'].includes(m.estado)) return '';
+      if (['esperando_lior', 'bloqueada', 'por_revisar'].includes(m.estado)) return m.aviso || lioRespondio || ultimo(ev, 'negativa') === ultimo(ev, 'estado') - 1 ? '' : seguir(pedirAviso);
+      if (m.estado === 'disenando') {
+        if (!m.diseno.maquetas.length || ultimo(ev, 'mensaje_lior') > ultimo(ev, 'maqueta')) return m.diseno.maquetas.length && ultimo(ev, 'mensaje_lior') > ultimo(ev, 'mensaje_atendido', 'cierre_negado') && !m.cierres_negados ? seguir('Lior respondió sobre la maqueta. Si aprobó, usa "aprobar-diseno"; si pidió cambios, haz otra versión; si solo preguntó algo y ya contestaste, termina.') : m.diseno.maquetas.length ? '' : seguir('Falta hacer las maquetas.');
+        return m.aviso ? '' : seguir(`Envía las maquetas con SendUserFile. ${pedirAviso}`);
+      }
+      // trabajando
+      const f = faltantes(m);
+      if (f.length) return seguir(`La misión no está terminada. Falta:\n${f.join('\n')}\nTrabaja y usa "verificar". Si no puedes seguir, usa "bloquear" o "preguntar" con el motivo.`);
+      if (m.mensajes_pendientes.length) return seguir(`Quedan mensajes de Lior sin atender:\n${m.mensajes_pendientes.map((x) => `${x.n}: ${x.texto.slice(0, 300)}`).join('\n')}`);
+      if (!m.respaldo) return seguir('Todo pasa. Falta escribir la nota del proyecto en el Cerebro y usar "cerrar".');
+      if (!m.aviso) return seguir(pedirAviso);
+      const revisar = m.condiciones.some((c) => c.tipo === 'lior' && c.resultado !== 'pasa');
+      const aviso = m.aviso;
+      pasar(m, revisar ? 'por_revisar' : 'terminada');
+      m.aviso = aviso;
+      guardar(m, revisar ? 'por_revisar' : 'cierre');
+      if (!revisar) soltar(m.id);
+      return { systemMessage: revisar ? `ATLAS: "${m.titulo}" pasó las comprobaciones. Falta tu visto bueno.` : `ATLAS: "${m.titulo}" terminada y comprobada.` };
+    });
+  },
+};
+
+async function correrHook(nombre) {
+  let d = ''; for await (const c of process.stdin) d += c;
+  const e = JSON.parse(d);
+  exigir(HOOKS[nombre], `Hook desconocido: ${nombre}`);
+  const a = leerActiva();
+  const activa = a ? cargar(a.mision) : null;
+  const mia = !!activa && a.session_id === e.session_id;
+  if (nombre === 'PostToolUse' && mia && activa.cierres_negados && activa.estado !== 'terminada') conCandado(() => { const m = cargar(activa.id); if (integra(m)) { m.cierres_negados = 0; guardar(m, 'sigue_trabajando'); } });
+  const r = HOOKS[nombre](e, mia, activa);
+  if (!r) return;
+  if (typeof r === 'object') return process.stdout.write(JSON.stringify(r));
+  process.stdout.write(nombre === 'SessionStart' || nombre === 'UserPromptSubmit' ? r : '');
+}
+
+// ---------- entrada ----------
+function opciones(args) {
+  const op = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    if (!args[i].startsWith('--')) { op._.push(args[i]); continue; }
+    const k = args[i].slice(2);
+    if (['visual', 'movil'].includes(k)) op[k] = true;
+    else { exigir(args[i + 1] !== undefined, `Falta el valor de --${k}.`); op[k] = args[++i]; }
+  }
+  return op;
+}
+
+const [orden, ...args] = process.argv.slice(2);
+try {
+  if (orden === 'hook') await correrHook(args[0]);
+  else {
+    exigir(Object.hasOwn(ORDENES, orden || ''), `Órdenes: ${Object.keys(ORDENES).join(', ')}.`);
+    console.log(await ORDENES[orden](opciones(args)));
+  }
+} catch (e) {
+  const texto = e instanceof Falla ? e.message : e.stack;
+  try { fs.mkdirSync(MISIONES, { recursive: true }); fs.appendFileSync(path.join(MISIONES, 'errores.log'), ocultar(`${ahora()} ${orden} ${args[0] || ''}: ${texto}\n`)); } catch {}
+  console.error(`ATLAS: ${texto}`);
+  process.exitCode = 1;
+}
