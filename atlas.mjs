@@ -244,7 +244,9 @@ async function capturar(destino, url, { ancho, alto, movil }) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: ancho, height: alto, deviceScaleFactor: movil ? 3 : 1.5, mobile: movil });
     const nav = await cdp('Page.navigate', { url });
     exigir(!nav.errorText, `No se pudo abrir ${url}: ${nav.errorText}`);
-    await Promise.race([carga, new Promise((r) => setTimeout(r, 20000))]);
+    let limite;
+    await Promise.race([carga, new Promise((r) => { limite = setTimeout(r, 20000); })]);
+    clearTimeout(limite); // si queda vivo, el programa tarda 20 s en salir
     await cdp('Runtime.evaluate', { expression: 'document.fonts.ready.then(()=>1)', awaitPromise: true });
     await new Promise((r) => setTimeout(r, 800));
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
@@ -282,7 +284,7 @@ const ORDENES = {
       const act = leerActiva();
       const otra = act && cargar(act.mision);
       const enCola = !!otra && !['terminada', 'cancelada'].includes(otra.estado);
-      const corto = op.titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'mision';
+      const corto = op.titulo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-|-$/g, '') || 'mision';
       let id = `${ahora().slice(0, 10)}-${corto}`;
       for (let i = 2; fs.existsSync(carpeta(id)); i++) id = `${ahora().slice(0, 10)}-${corto}-${i}`;
       const m = {
