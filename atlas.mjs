@@ -9,6 +9,7 @@ import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
 import { proteger, limpiar, lista as listaCopias } from './copias.mjs';
 import { vigilar, abrirApp, abrirVentana, escribirA } from './vigilante.mjs';
+import { datosDe, mira, revisarApp, apagar, encender } from './aplicacion.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -633,7 +634,18 @@ const ORDENES = {
   async vigilar(op) {
     const e = op.ensayo && leerJson(op.ensayo);
     try { limpiar(RAIZ); } catch {}
+    // la aplicación, si Lior la encendió. Un fallo aquí no puede dejar sin revisar las misiones
+    if (!e) try { const f = path.join(MISIONES, 'aplicacion.json'), a = leerJson(f), d = a?.encendida && datosDe(a.carpeta), w = leerJson(path.join(MISIONES, 'vigilante.json')); if (d) { const r = await revisarApp(d, a.vigilancia ??= {}, { actuar: w?.modo === 'activo' }); const ya = leerJson(f); if (ya?.encendida) { ya.vigilancia = a.vigilancia; if (r.accion !== 'nada' || ya.ultima !== r.texto) fs.appendFileSync(path.join(MISIONES, 'vigilante.log'), `${ahora()} Aplicación: ${r.texto}.\n`); ya.ultima = r.texto; escribirJson(f, ya); } } } catch (x) { try { fs.appendFileSync(path.join(MISIONES, 'errores.log'), ocultar(`${ahora()} aplicación: ${x.stack}\n`)); } catch {} }
     return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, encendida: e.encendida ?? 9e6, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t, hilo: s.nube }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id }] }) : abrirVentana(path.dirname(PROGRAMA), id)) });
+  },
+  // aplicacion estado | encender [carpeta] | apagar
+  async aplicacion(op) {
+    const f = path.join(MISIONES, 'aplicacion.json'), que = op._[0] || 'estado', a = leerJson(f) || {}, carpeta = op._[1] ? path.resolve(op._[1]) : a.carpeta; if (que === 'estado' && !carpeta) return 'La aplicación todavía no está unida a ATLAS.';
+    exigir(['estado', 'encender', 'apagar'].includes(que), 'Usa: aplicacion estado, encender o apagar.'); exigir(carpeta, 'Di en qué carpeta está la aplicación.'); const d = datosDe(carpeta); exigir(d && fs.existsSync(path.join(carpeta, 'motor.mjs')), `No encuentro la aplicación en ${carpeta}.`);
+    if (que === 'estado') { const e = await mira(d); return `Aplicación ${a.encendida ? 'encendida' : 'apagada'}. Motor: ${e.motor ? 'funciona' : 'cerrado'}. Entrada desde el iPhone: ${!d.conTunel ? 'apagada' : e.motor && e.tunel ? 'funciona' : 'cerrada'}.${a.ultima ? ` Última revisión: ${a.ultima}.` : ''}`; }
+    escribirJson(f, { ...a, carpeta, encendida: que === 'encender', vigilancia: {}, ultima: null }); // primero se anota: así el vigilante no la vuelve a abrir mientras se apaga
+    if (que === 'encender') return (await encender(d)) ? 'Aplicación encendida.' : 'La encendí, pero el motor no responde todavía. Mira datos/motor.log.';
+    return (await apagar(d)) ? 'Aplicación apagada: el motor y la entrada desde el iPhone están cerrados. No borré chats, trabajos ni notas, y no volverá a abrirse sola.' : 'La marqué como apagada, pero algo sigue abierto. Cierra la ventana de ATLAS y repite.';
   },
   vigilante(op) {
     const f = path.join(MISIONES, 'vigilante.json'), que = op._[0] || 'estado', v = leerJson(f) || { modo: 'registro' };
@@ -697,6 +709,7 @@ const PIDE_PERMISO = {
   cancelar: (m) => `CANCELAR la misión "${m.titulo}". No se puede reanudar; los archivos quedan en la PC`,
   quitar: (m, c) => `QUITAR una comprobación de "${m.titulo}": ${m.condiciones.find((x) => new RegExp(`\\b${x.id}\\b`).test(c))?.texto || 'no reconocida'}`,
   vigilante: () => 'CAMBIAR el vigilante, que mantiene ATLAS abierto',
+  aplicacion: (m, c) => (/apagar/.test(c) ? 'APAGAR la aplicación: se cierran la ventana de trabajo y la entrada desde el iPhone' : 'ENCENDER la aplicación, con su entrada desde el iPhone'),
   tomar: (m) => `SEGUIR en esta conversación la misión "${m.titulo}"`,
   seguir: (m) => `SEGUIR con la misión "${m.titulo}", que está detenida: ${m.motivo || 'espera tu respuesta'}`,
   condicion: (m) => `AGREGAR una comprobación a la misión "${m.titulo}"`,
@@ -799,7 +812,7 @@ const HOOKS = {
     if (ses.confirmar && !LECTURA.has(e.tool_name) && !COMUNICAR.test(e.tool_name) && !['estado', 'cancelar', 'pausar'].includes(orden))
       return decidir('deny', `Esta orden pudo quedar guardada mientras la PC estaba desconectada: "${ses.confirmar.slice(0, 200)}". Repítesela a Lior, pregúntale si sigue vigente y termina el turno.`);
     const comando = e.tool_input?.command || '';
-    const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && (orden === 'vigilante' ? !/vigilante( estado)?\s*$/.test(comando) : activa) ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
+    const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && (orden === 'vigilante' || orden === 'aplicacion' ? !/(vigilante|aplicacion)( estado)?\s*$/.test(comando) : activa) ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
     const delicado = orden ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir, copias: true });
     // Justo antes de dejar pasar: guarda copia de lo que se va a reemplazar; si no se puede, pregunta
     const conCopia = (preguntar) => {
