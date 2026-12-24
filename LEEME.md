@@ -50,4 +50,4 @@ Repón la copia más reciente de `.claude/settings.json.<fecha>.copia`. No se bo
 
 ## Aplicación (etapa 4)
 
-El código está en `app/`. Todavía es de ensayo: no está unida a `C:\ATLAS` ni a cuentas reales. La tabla de pruebas es `app/TABLA-PRUEBAS.md`. Los datos, las claves y el dominio viven solo en la PC, en `app/datos`, y nunca se suben.
+El código está en `app/`. Está unida a `C:\ATLAS` y a Gmail desde el 24-dic-2026; se ejecuta desde `C:\ATLAS-PRUEBA\etapa4\app`, no desde esta copia. La tabla de pruebas es `app/TABLA-PRUEBAS.md`. Los datos, las claves y el dominio viven solo en la PC, en `app/datos`, y nunca se suben.

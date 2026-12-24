@@ -1,0 +1,5 @@
+// Verificador inventado: responde según lo que diga cada condición y guarda lo que recibió.
+import fs from 'node:fs'; const [reg, ...args] = process.argv.slice(2); let t = ''; for await (const d of process.stdin) t += d; const n = fs.existsSync(reg) ? fs.readFileSync(reg, 'utf8').trim().split('\n').length : 0; fs.appendFileSync(reg, JSON.stringify({ args, t }) + '\n');
+const c = [...t.match(/<condiciones>\n([\s\S]*?)\n<\/condiciones>/)[1].matchAll(/^(\d+)\. (.*)$/gm)]; if (/LENTA/.test(t)) await new Promise((r) => setTimeout(r, 15000)); if (/ROTA/.test(t)) process.exit(1);
+const r = { condiciones: c.filter((x) => !/OLVIDADA/.test(x[2])).map((x) => ({ n: +x[1], estado: /SIEMPREMAL/.test(x[2]) || (/PRIMEROMAL/.test(x[2]) && !n) ? 'mal' : 'bien', prueba: 'lo vi' })), falta: [] };
+console.log(JSON.stringify({ type: 'system', subtype: 'init', apiKeySource: 'none' })); console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, structured_output: r, usage: { input_tokens: 1 } }));

@@ -1,0 +1,38 @@
+// Claude inventado para probar el motor sin gastar cuota. Habla como el programa oficial y obedece órdenes simples del texto.
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import readline from 'node:readline';
+const [registro, trans, ...args] = process.argv.slice(2), val = (k) => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; }, { ATLAS_PUERTO: P, ATLAS_FICHA: F } = process.env;
+const log = (o) => fs.appendFileSync(registro, JSON.stringify({ t: Date.now(), pid: process.pid, ...o }) + '\n'), di = (o) => process.stdout.write(JSON.stringify(o) + '\n'), esp = (ms) => new Promise((r) => setTimeout(r, ms));
+const sesion = val('--resume') || val('--session-id'), t = path.join(trans, process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), sesion + '.jsonl');
+if (val('--resume') && !fs.existsSync(t)) { log({ que: 'sin conversación' }); process.stderr.write('No conversation found'); process.exit(1); } fs.mkdirSync(path.dirname(t), { recursive: true });
+log({ que: 'abre', cwd: process.cwd(), sesion, reanuda: !!val('--resume'), sistema: val('--append-system-prompt-file') ? fs.readFileSync(val('--append-system-prompt-file'), 'utf8') : val('--append-system-prompt'), sinMemoria: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY === '1', args: args.filter((a) => a.length < 200) });
+const pide = (r, x) => fetch(`http://127.0.0.1:${P}/interno/${r}`, { method: 'POST', headers: { 'x-ficha': F, 'content-type': 'application/json' }, body: JSON.stringify(x) }).then((y) => y.text()), hook = async (n, x = {}) => JSON.parse(await pide('hook', { hook_event_name: n, cwd: process.cwd(), ...x }) || 'null');
+const texto = (x) => di({ type: 'assistant', message: { content: [{ type: 'text', text: x }] } }); let cola = [], turno = false, corta = false; const vistos = [];
+const lee = (m) => { fs.appendFileSync(t, JSON.stringify({ uuid: m.uuid }) + '\n'); di({ ...m, isReplay: true }); vistos.push(m.message.content); log({ que: 'lee', texto: m.message.content, humano: !!m.origin }); };
+async function usa(nombre, input) {
+  const id = 'u' + crypto.randomUUID(); di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: nombre, input }] } });
+  const r = (await hook('PreToolUse', { tool_name: nombre, tool_input: input, tool_use_id: id }))?.hookSpecificOutput, no = r?.permissionDecision === 'deny'; log({ que: 'usa', nombre, input, no, porque: r?.permissionDecisionReason });
+  if (!no && nombre === 'Bash' && !r?.updatedInput) log({ que: 'EJECUTÓ', input }); if (!no && nombre === 'Write') fs.writeFileSync(input.file_path, input.content);
+  di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: no, content: no ? r.permissionDecisionReason : 'hecho' }] } }); return !no;
+}
+async function decide() { const r = await hook('PostToolUse', { tool_name: 'Read' }); for (const [, n] of (r?.hookSpecificOutput?.additionalContext || '').matchAll(/Mensaje (\d+):/g)) await pide('decision', { n: +n, decision: /DESPUES/.test(r.hookSpecificOutput.additionalContext.split(`Mensaje ${n}:`)[1].split('\n')[0]) ? 'despues' : 'sumar' }); }
+async function haz(m) {
+  lee(m); const x = m.message.content;
+  for (const l of x.split('\n')) {
+    if (l === 'CUOTA') di({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.95, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
+    let k; if ((k = l.match(/TARDA (\d+)/))) { const fin = Date.now() + +k[1]; while (Date.now() < fin && !corta) { await esp(30); if (cola.length) { while (cola.length) lee(cola.shift()); await decide(); } } }
+    if ((k = l.match(/PASOS (\d+)/))) for (let i = 0; i < +k[1] && !corta; i++) { const id = 'u' + crypto.randomUUID(), input = { file_path: path.join(process.cwd(), 'CLAUDE.md') }; di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input }] } }); const p = (await hook('PreToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id }))?.hookSpecificOutput; if (p?.permissionDecision !== 'deny') { log({ que: 'paso' }); await esp(500); log({ que: 'paso hecho' }); await hook('PostToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id, tool_response: 'x' }); } di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: p?.permissionDecision === 'deny', content: 'x' }] } }); await esp(60); }
+    if (corta) return; if (/CAE/.test(l) && !vistos.slice(0, -1).length && !val('--resume')) { log({ que: 'cae' }); process.exit(1); }
+    if ((k = l.match(/^ANOTA (.*)/))) log({ que: 'anota', r: await pide('condiciones', { lista: k[1].split('|') }) }); if (/^REVISA/.test(l)) log({ que: 'revisa', r: await pide('comprobar', {}) });
+    if ((k = l.match(/ESCRIBE (\S+)/))) await usa('Write', { file_path: path.join(process.cwd(), k[1]), content: 'hola' });
+    if ((k = l.match(/CORREO (\S+@\S+?)(?=[\s"',]|$)/)) || (k = l.match(/"to":\["?([^"\]]+)/))) await usa('mcp__claude_ai_Gmail__send_message', { to: [k[1]], subject: 'Hola', body: 'Buenos días' });
+    if ((k = l.match(/RM (\S+)/))) await usa('Bash', { command: `rm "${k[1]}"` });
+  }
+  texto('Listo: ' + x.slice(0, 60));
+}
+await hook('SessionStart'); di({ type: 'system', subtype: 'init', apiKeySource: 'none', model: 'falso', mcp_servers: [] });
+async function mueve() {
+  if (turno) return; turno = true;
+  while (cola.length) { corta = false; log({ que: 'turno' }); await haz(cola.shift()); if (!corta) { const r = await hook('Stop'); if (r?.decision === 'block') { log({ que: 'bloqueado', r: r.reason }); texto('LISTO'); await hook('Stop', { stop_hook_active: true }); } } log({ que: 'fin' }); di({ type: 'result', subtype: corta ? 'error_during_execution' : 'success', is_error: corta }); }
+  turno = false;
+}
+readline.createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); if (m.type === 'user') { cola.push(m); mueve(); } else if (m.type === 'control_request') { cola = []; corta = true; } }).on('close', () => process.exit(0));

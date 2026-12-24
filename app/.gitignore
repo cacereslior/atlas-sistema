@@ -1,0 +1,7 @@
+datos/
+*.exe
+*.dll
+node_modules/
+capturas/
+ventana/datos/
+web-borrador/

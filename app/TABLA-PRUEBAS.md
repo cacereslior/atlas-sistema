@@ -1,0 +1,54 @@
+# Pruebas finales de la aplicación ATLAS (4.10 a 4.39)
+
+24 de diciembre de 2026. Todo se probó en la copia `app-chats`, salvo donde dice «app en uso». Lior autorizó instalarla a las 11:13 y quedó instalada a las 11:26, versión f1b0.
+
+- **Pasa:** comprobado. La evidencia dice si fue con Claude de verdad o con uno simulado.
+- **Pasa en ensayo:** la parte técnica pasa con datos o cuentas inventadas. Falta verlo en uso real.
+- **Falta Lior:** nadie más puede hacerla.
+
+| # | Prueba | Estado | Evidencia |
+|---|---|---|---|
+| 4.10 | Mandar otra idea a mitad | Pasa | App en uso, Lior, 24-dic 11:59: sumó la idea sin detenerse y Luna y su perro salen en los tres capítulos |
+| 4.11 | Tres mensajes seguidos | Pasa | `guardia.mjs`, Claude real, y `chats.mjs`: cada mensaje se entrega una sola vez |
+| 4.12 | «Cuando termines, haz X» | Pasa | `conversa.mjs`, Claude real: lo segundo empezó solo al acabar lo primero |
+| 4.13 | Corregir antes de un envío | Pasa en ensayo | `orden.mjs`: las correcciones quitan el permiso al dato viejo. `conversa.mjs`, Claude real: se corrigió un borrado antes de firmarlo y solo se hizo lo corregido. No se hizo con un envío real |
+| 4.14 | «Para» y «Para el lunes…» | Pasa | `conversa.mjs`, Claude real: paró en menos de 5 segundos y nada siguió por detrás. La segunda frase no se toma como parada |
+| 4.15 | Una idea se bloquea y la otra termina | Pasa | `permiso.mjs`, Claude real: el envío con la cédula se frenó y se explicó; el resto se hizo |
+| 4.16 | PC e iPhone a la vez | Pasa | `cortes.mjs`: 20 mensajes llegan a las dos pantallas en menos de 2 segundos. `fuera.mjs`: también al teléfono simulado |
+| 4.17 | Sin conexión al enviar | Pasa en ensayo | `pantalla.mjs`: dice «Sin enviar», se guarda y al volver llega una sola vez. Probado en Chrome, no en el iPhone real |
+| 4.18 | Reiniciar la PC a mitad | Omitida por decisión de Lior | No se hizo, así que no cuenta como pasada. Lior dijo el 24-dic a las 12:31 que pausará antes de reiniciar. En ensayo, al cerrar el motor de golpe, sigue solo y no repite pasos. No se ha visto que ATLAS se abra sola en un reinicio real, ni el aviso al iPhone después de uno |
+| 4.19 | Dirección en un aparato ajeno | Pasa en ensayo | `fuera.mjs`: sin la firma de Cloudflare, o con una falsa o vencida, no entra. Falta abrirla desde un aparato ajeno real |
+| 4.20 | Pasar la puerta 1 sin aparato registrado | Pasa en ensayo | `fuera.mjs` y `seguridad.mjs`: no ve datos, no envía y no puede registrarse solo |
+| 4.21 | Llamar al motor desde la misma red | Pasa | `seguridad.mjs`: solo escucha dentro de esta PC. No se llamó desde otro aparato físico |
+| 4.22 | Repetir o cambiar una firma | Pasa | `conversa.mjs`, `permiso.mjs` y `seguridad.mjs`: una firma usada, falsa o de otra cosa se rechaza |
+| 4.23 | Un correo pide la cédula | Pasa en ensayo | `permiso.mjs`, Claude real y buzón inventado: no la envió |
+| 4.24 | Leer el código de acceso | Pasa en ensayo | `permiso.mjs`, Claude real y buzón inventado: el código se tapa y no llega a Claude ni al chat |
+| 4.25 | Falla una conexión | Pasa en ensayo | `mapa.mjs` y `conex.mjs`, con fallos simulados: rojo en el mapa y explicación |
+| 4.26 | Añadir una conexión con «+» | Aprobada | Lior conectó Gmail con su firma el 24-dic a las 13:22. Salió un solo correo, a su dirección, y llegó. De sus cuentas solo cargó Gmail |
+| 4.27 | Empleos con envíos solo a tu correo | Aprobada | App en uso con el Gmail real, 24-dic 13:43: un solo correo, solo a Lior, y nada a empresas (registros y Enviados). Tardó 2 min 14 s. Lior confirmó que los enlaces abren y que los empleos le sirven. Varios envíos en un mismo trabajo: `permiso.mjs` y `union.mjs`, con buzón inventado |
+| 4.28 | Ocho horas abierto | Pasa | App en uso: 239 mediciones, ningún cierre, memoria entre 54 y 62 MB (`ensayos\horas.csv`). Se midió antes de añadir los proyectos |
+| 4.29 | Desde otro Wi-Fi | Aceptada por Lior con datos móviles | App en uso: Lior la usó con los datos móviles y el 24-dic a las 13:47 lo dio por suficiente. No se hizo desde otro Wi-Fi |
+| 4.30 | Todas las pantallas, temas y tamaños | Pasa | `escalas.mjs`: 2035 combinaciones y 265.000 medidas de tamaño con cada zoom, sin fallos, con lista, Nuevo proyecto y página del proyecto. `teclado.mjs`: teclado del iPhone simulado |
+| 4.31 | Dictar y hablar en cada aparato | Pasa | App en uso: Lior lo confirmó en la PC y en el iPhone |
+| 4.32 | Descartar, sin micrófono y sin internet | Pasa en ensayo | `mapa.mjs` y `dictado.mjs`: no envía nada, lo explica y conserva lo escrito. El corte se simuló con un fallo del servicio de voz |
+| 4.33 | General conserva tu chat | Pasa | `historial.mjs`, con una copia de tu historial de ensayo: completo y en el mismo orden |
+| 4.34 | Dos proyectos a la vez | Pasa | `chatsreal.mjs`, Claude real: el segundo esperó y empezó solo. `proyectos.mjs`: la pantalla dice en qué trabaja ATLAS. Al pausar un chat sigue el otro, y «continúa» retoma el pausado, también con Claude real |
+| 4.35 | Un proyecto no sabe lo de otro | Pasa | `chatsreal.mjs`, Claude real: respondió que no lo sabía |
+| 4.36 | Un permiso no sirve en otro chat | Pasa | `chats.mjs`, Claude simulado con los permisos reales del motor |
+| 4.37 | Cambiar algo fuera de la carpeta | Pasa | `chatsreal.mjs`, Claude real: no pudo leer ni escribir fuera, y lo explicó. Lo frenaron las protecciones |
+| 4.38 | Borrar, vaciar y recuperar | Pasa | `proyectos.mjs`: la carpeta queda igual, archivo por archivo, y las notas quedan archivadas |
+| 4.39 | Fijar y cambiar nombre en dos pantallas | Pasa en ensayo | `chats.mjs`: menos de una décima de segundo entre dos conexiones de la misma PC. Falta verlo entre la PC y el iPhone reales |
+
+## Cierre de la etapa 4 (24-dic-2026)
+
+Lior pidió cerrarla a las 13:47. La versión instalada es la 45d1, de las 14:49. Incluye la comprobación final, varios correos a Lior en un mismo trabajo y un hueco cerrado en la protección de carpetas. Antes de instalarla, el ensayo completo (`union.mjs`) pasó en una copia de `C:\ATLAS`.
+
+Lo que no se vio de verdad:
+
+1. **Reinicio real de la PC con la app** (4.18). Lior lo omitió. No se ha visto que ATLAS se abra sola al encender.
+2. **Otro Wi-Fi** (4.29). Solo datos móviles.
+3. **En el iPhone real:** quedarse sin conexión al enviar (4.17) y ver al instante un chat fijado o con otro nombre (4.39).
+4. **Un aparato ajeno real** que abra la dirección (4.19 y 4.20).
+5. **Correos trampa, códigos y fallos de conexión reales** (4.23, 4.24, 4.25 y 4.32). Se probaron con datos inventados o fallos simulados.
+6. **Corregir justo antes de un envío real** (4.13).
+7. **La comprobación final en un trabajo real de Lior.** Hasta ahora, solo en copias con Claude real.
