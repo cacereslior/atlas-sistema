@@ -1,5 +1,6 @@
 // Acciones delicadas: el programa escribe la frase que lee Lior a partir de la acción real.
 // revisar() devuelve null (nada delicado), { frase } (preguntar) o { rechazo } (Claude debe pedirlo de forma más simple).
+import { codigosDe } from './conexiones.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -104,6 +105,8 @@ function deTerminal(e, comando, cwd, temporal) {
   return null;
 }
 
+// En estas conexiones casi todo cambia páginas o servicios en vivo: solo se deja pasar la lectura
+const SOLO_LEER = codigosDe('Vercel', 'Supabase');
 const sinHtml = (h) => String(h).replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').trim();
 function deServicio(e) {
   const m = e.tool_name.match(/^mcp__(.+)__([\w-]+)$/); if (!m) return null;
@@ -120,7 +123,16 @@ function deServicio(e) {
     const adj = (i.attachments || []).map((a) => a.filename || 'archivo sin nombre');
     return { frase: `ATLAS quiere ESCRIBIR A ${quien.join(', ')}${accion === 'forward' ? ' y reenviarle un correo' : ''}. No se puede deshacer.\n${i.subject ? `Asunto: ${i.subject}\n` : ''}Texto: ${texto}${adj.length ? `\nAdjuntos: ${adj.join(', ')}` : ''}` };
   }
-  if (/(^|[_-])(delete|trash|remove|erase|purge|publish|deploy|share|send|reply|forward|invite|buy|purchase|pay|transfer|outbound|submit|reset|merge|pause)([_-]|$)/i.test(accion))
+  if (/^((agents|creative|slack|weave|voices|workspace)_)?(get|list|read|search|find|count|query|describe)([_-]|$)/i.test(accion) && !/(^|[_-])(delete|send|share|publish)([_-]|$)/i.test(accion)) return null;
+  // Base de datos: leer no molesta; cambiar algo se pregunta con la orden completa a la vista
+  if (accion === 'execute_sql' || accion === 'apply_migration') {
+    const sql = String(i.query ?? i.sql ?? '').trim();
+    if (accion === 'execute_sql' && /^(select|with|show|explain)\b/i.test(sql) && !/;\s*\S|\b(insert|update|delete|drop|truncate|alter|create|grant|revoke|merge|call|do|into|analyze)\b|\w\s*\(/i.test(sql.replace(/\b(count|sum|min|max|avg|coalesce|lower|upper|now|date_trunc|in|as|and|or|where|from|over|exists)\s*\(/gi, ' '))) return null;
+    return sql ? { frase: `ATLAS quiere CAMBIAR o consultar la base de datos${i.project_id ? ` del proyecto ${i.project_id}` : ''}. Si borra datos, puede que no se recuperen.\nOrden: ${sql}` } : { rechazo: 'Falta la orden completa para que Lior la vea.' };
+  }
+  if (/event$/.test(accion) && Object.entries(i).some(([k, x]) => /attendee|guest|invit/i.test(k) && (Array.isArray(x) ? x.length : x))) return { rechazo: 'Con invitados, el calendario les manda un correo. Crea el evento sin invitados y dile a Lior a quién invitar.' };
+  if (/(^|[_-])(delete|trash|remove|erase|purge|clear|publish|deploy|share|send|reply|forward|comment|schedule|respond|invite|buy|purchase|pay|transfer|outbound|submit|reset|merge|pause|promote|rollback|revoke)([_-]|$)|create_deployment|assign_alias|add_project_domain|replace_domain_dns|board_(thread|message)$|^request_access$/i.test(accion)
+    || (SOLO_LEER.includes(servidor) && !/^(aggregate|filter|generate_typescript|artifact_query|git_namespaces|wait_for|web_fetch)/.test(accion)))
     return { rechazo: `No sé explicarle a Lior en una frase qué haría "${accion}". No lo hagas: dile a Lior qué hace falta y que lo haga él, o que pida agregarlo a ATLAS.` };
   return null;
 }
