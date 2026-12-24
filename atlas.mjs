@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leerNuevos, tamano, deWake } from './autoria.mjs';
 import { revisar } from './delicado.mjs';
-import { vigilar, abrirApp, abrirVentana } from './vigilante.mjs';
+import { vigilar, abrirApp, abrirVentana, escribirA } from './vigilante.mjs';
 
 const PROGRAMA = fileURLToPath(import.meta.url);
 const RAIZ = path.resolve(path.dirname(PROGRAMA), '..');
@@ -629,7 +629,7 @@ const ORDENES = {
   // --ensayo <archivo>: usa conversaciones y cuota de mentira y anota qué abriría, para las pruebas
   async vigilar(op) {
     const e = op.ensayo && leerJson(op.ensayo);
-    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id, t) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id, mensaje: t }] }) : abrirVentana(path.dirname(PROGRAMA), id, t)) });
+    return vigilar({ ...(e && { red: e.red ?? true, abiertas: e.abiertas || [], app: e.app ?? true, usage: () => JSON.stringify({ result: e.usage || '' }) }), RAIZ, MISIONES, leerJson, escribirJson, ahora, leerActiva, cargar, modificar, guardar, pasar, respaldar, contarHechos, entrada: (s) => leerSesion(s).entrada, quieta, escribir: (s, t) => (e ? (escribirJson(op.ensayo, { ...e, escribio: t }), null) : escribirA(s, t)), abrirApp: () => (e ? escribirJson(op.ensayo, { ...e, app_abierta: true }) : abrirApp()), abrir: (id, t) => (e ? escribirJson(op.ensayo, { ...e, abrio: [...(e.abrio || []), { id, mensaje: t }] }) : abrirVentana(path.dirname(PROGRAMA), id, t)) });
   },
   vigilante(op) {
     const f = path.join(MISIONES, 'vigilante.json'), que = op._[0] || 'estado', v = leerJson(f) || { modo: 'registro' };
@@ -794,6 +794,10 @@ const HOOKS = {
 
     const id = activa.id;
     const negar = (r) => { senal(id, { t: 'ATLAS_NEGO', id: e.tool_use_id }); return decidir('deny', r); };
+    if (activa.debe_avisar) { // tras un cierre o un reinicio, Lior se entera antes de que siga el trabajo
+      if (e.tool_name === 'PushNotification' || !['trabajando', 'disenando'].includes(activa.estado)) modificar(id, (m) => { m.debe_avisar = false; guardar(m, 'aviso_de_retomo'); });
+      else if (!COMUNICAR.test(e.tool_name) && !LECTURA.has(e.tool_name) && e.tool_name !== 'ToolSearch' && orden !== 'estado') return negar('Primero avisa a Lior, con PushNotification y en una frase, que retomas el trabajo. Si no la ves, cárgala con ToolSearch "select:PushNotification".');
+    }
     senal(id, { t: 'PRE', id: e.tool_use_id, tool: e.tool_name, que: breve(e) });
     const preguntar = (texto) => { senal(id, { t: 'PERMISO', id: e.tool_use_id, tool: e.tool_name, que: texto.replace(/^ATLAS quiere /, '').slice(0, 300) }); return decidir('ask', texto); }; // un "ask" del hook no siempre genera PermissionRequest
     if (!['terminada', 'cancelada'].includes(activa.estado) && PROHIBIDAS.has(e.tool_name)) return negar('En una misión trabaja un solo Claude y sin tareas programadas.');
@@ -909,6 +913,15 @@ function sinResultado(id) {
   return s.slice(s.findLastIndex((x) => x.t === 'LOTE') + 1).filter((x) => x.t === 'PRE' && !fin.has(x.id) && !LECTURA.has(x.tool)).slice(-4);
 }
 // Avance de verdad: acciones terminadas que cambian algo, sin contar lecturas ni consultas al programa
+// Abierta, sin nadie trabajando y sin que le toque hablar a Lior
+function quieta(m, s, t = Date.now()) {
+  if (s.status !== 'idle' || !['trabajando', 'disenando'].includes(m.estado)) return false;
+  if (m.estado === 'disenando' && m.diseno.maquetas.length && m.aviso) return false;
+  let senal = 0; try { senal = fs.statSync(senalesDe(m.id)).mtimeMs; } catch {}
+  const desde = Math.max(s.statusUpdatedAt || 0, s.startedAt || 0, senal);
+  const fondo = leerSesion(s.sessionId).fondo; // un comando en segundo plano que empezó en este mismo proceso sigue corriendo
+  return t - desde > (fondo > (s.startedAt || 0) ? 20 : 1.25) * 60e3;
+}
 function contarHechos(id) {
   const s = leerSenales(id), fin = new Set(s.filter((x) => x.t === 'HECHO').map((x) => x.id));
   return s.filter((x) => x.t === 'PRE' && fin.has(x.id) && !LECTURA.has(x.tool) && !COMUNICAR.test(x.tool) && !/atlas\.mjs"? +estado/.test(x.que || '')).length;
@@ -935,6 +948,7 @@ async function correrHook(nombre) {
   const mia = !!activa && a.session_id === e.session_id;
   if (nombre === 'PostToolUse' && mia && activa.cierres_negados && activa.estado !== 'terminada') conCandado(() => { const m = cargar(activa.id); if (integra(m)) { m.cierres_negados = 0; guardar(m, 'sigue_trabajando'); } });
   if (nombre === 'PreToolUse' && mia && activa.limite) activa = modificar(activa.id, (m) => { m.limite = null; guardar(m, 'siguio_tras_limite'); return m; });
+  if (nombre === 'Stop' && mia) conCandado(() => escribirJson(archivoSesion(e.session_id), { ...leerSesion(e.session_id), fondo: (e.background_tasks || []).some((t) => t.status === 'running') ? Date.now() : 0 }));
   let r = HOOKS[nombre](e, mia, activa);
   if (['SessionStart', 'UserPromptSubmit'].includes(nombre)) r = (r || '') + avisoVencimiento();
   if (!r) return;

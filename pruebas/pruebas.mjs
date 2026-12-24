@@ -234,10 +234,10 @@ try {
   crear('Vigilada'); const id = act().mision; ver('abierta: no hace nada', !tick({ abiertas: viva() }).abrio.length);
   x = tick(); ver('3.8 cerrada a mitad: reabre y pide continuar', x.abrio[0]?.id === S && x.abrio[0].mensaje.startsWith('[VIGILANTE]')); mensaje(x.abrio[0].mensaje, { promptSource: 'typed', origin: { kind: 'human' }, turnOrigin: 'human' });
   h('SessionStart', { source: 'resume' }); mensaje('aprobado, puesto al abrir', { promptSource: 'typed', origin: { kind: 'human' }, turnOrigin: 'human', entrypoint: 'cli' });
-  a('estado'); ver('un texto puesto al abrir la terminal no cuenta como Lior', !mis().mensajes_pendientes.length); ver('no lanza otro Claude', pre('Bash', { command: 'claude --resume x "aprobado"' }).d === 'deny' && pre('Bash', { command: 'cat claude.md' }).d !== 'deny');
+  a('estado'); ver('un texto puesto al abrir la terminal no cuenta como Lior', !mis().mensajes_pendientes.length); usar('PushNotification', { message: 'sigo' }); ver('no lanza otro Claude', pre('Bash', { command: 'claude --resume x "aprobado"' }).d === 'deny' && pre('Bash', { command: 'cat claude.md' }).d !== 'deny');
   ver('el mensaje del vigilante no cuenta como Lior', !mis().mensajes_pendientes.length && lee(`sesiones/${S}.json`).ultimo_mensaje !== x.abrio[0].mensaje);
   usar('Bash', { command: 'npm test' }); tick(); ver('con avance, la cuenta vuelve a empezar', mis().relanzamientos === 1); usar('Read', {}); tick(); tick(); ver('leer no es avance', mis().relanzamientos === 3);
-  x = tick(); ver('3.15 al tercero sin avance se detiene', !x.abrio.length && mis().estado === 'bloqueada'); const vv = lee('vigilante.json'); vv.aperturas = []; pon('vigilante.json', vv);
+  x = tick(); ver('3.15 al tercero sin avance se detiene y avisa', x.abrio.length === 1 && x.abrio[0].id === null && x.abrio[0].mensaje.includes('PushNotification') && mis().estado === 'bloqueada'); const vv = lee('vigilante.json'); vv.aperturas = []; pon('vigilante.json', vv);
   x = tick(); ver('bloqueada: reabre sin pedir que continúe', x.abrio[0]?.id === S && !x.abrio[0].mensaje && mis().estado === 'bloqueada'); tick(); tick(); ver('no insiste si se cierra siempre', !tick().abrio.length);
   ver('sin internet espera', (pon('vigilante.json', { modo: 'activo' }), !tick({ red: false }).abrio.length)); 
   pon('conexion.json', { ultima_buena: en(-15) }); tick({ abiertas: viva() }); ver('3.13 anota cuánto duró el corte', lee('conexion.json').minutos === 15 && !lee('conexion.json').usada);
@@ -254,6 +254,14 @@ try {
   ver('hilo: da tiempo y después usa una ventana', dh('trabajando', { app: true, espera: true }) === 'nada' && dh('trabajando', { app: true, espera: false }) === 'reabrir_y_continuar');
   ver('hilo: si espera a Lior no abre otra ventana', dh('esperando_lior', { app: true }) === 'nada');
   tick({ abiertas: viva({ entrypoint: 'claude-desktop' }) }); x = tick({ app: false }); ver('hilo: recuerda que era de la app', !x.abrio.length && JSON.parse(fs.readFileSync(E)).app_abierta === true);
+  // 3.9: la app la recupera tras reiniciar, pero queda quieta
+  const lee2 = () => JSON.parse(fs.readFileSync(E)), app = (min, o = {}) => viva({ entrypoint: 'claude-desktop', status: 'idle', startedAt: Date.now() - min * 60e3, statusUpdatedAt: Date.now() - min * 60e3, ...o });
+  mensaje('reanuda'); a('reanudar'); const sen = path.join(M, id, 'senales.jsonl'), viejo = () => fs.utimesSync(sen, new Date(Date.now() - 9e5), new Date(Date.now() - 9e5));
+  viejo(); tick({ abiertas: app(0.5) }); ver('3.9 recién abierta: espera', !lee2().escribio); viejo(); tick({ abiertas: app(5, { status: 'busy' }) }); ver('3.9 ocupada: no interrumpe', !lee2().escribio);
+  viejo(); x = tick({ abiertas: app(5) }); ver('3.9 quieta: le pide seguir en el mismo hilo', lee2().escribio?.startsWith('[VIGILANTE]') && !x.abrio.length && mis().debe_avisar);
+  ver('3.9 avisa a Lior antes de seguir', pre('Bash', { command: 'npm test' }).d === 'deny' && pre('Bash', { command: `${cam} estado` }).d !== 'deny' && pre('PushNotification', { message: 'sigo' }).d !== 'deny' && pre('Bash', { command: 'npm test' }).d !== 'deny');
+  viejo(); tick({ abiertas: app(5) }); viejo(); tick({ abiertas: app(5) }); viejo(); x = tick({ abiertas: app(5) }); ver('3.9 si no responde, se detiene y otra ventana avisa', mis().estado === 'bloqueada' && x.abrio.length === 1 && x.abrio[0].id === null && x.abrio[0].mensaje.includes('PushNotification'));
+  viejo(); tick({ abiertas: app(5) }); ver('bloqueada y quieta: no insiste', !lee2().escribio);
   a('cancelar'); pon('vigilante.json', { modo: 'activo' }); x = tick(); ver('3.11 una cancelada no vuelve', !x.abrio.some((y) => y.id || y.mensaje) && mis(id).estado === 'cancelada');
   fs.writeFileSync(path.join(C, '02-Proyectos', 'nueva.md'), 'cambio'); pon('vigilante.json', { modo: 'activo' }); tick({ abiertas: viva() }); ver('3.16 respalda el Cerebro solo', git('-C', path.join(R, 'remoto.git'), 'log', '--oneline').stdout.includes('Respaldo automático'));
   pon('.vigilante', { pid: process.pid, inicio: Date.now() }); ver('no corren dos a la vez', a('vigilar', '--ensayo', E).t.includes('en marcha'));
