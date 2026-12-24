@@ -13,7 +13,20 @@ Un solo programa, `atlas.mjs`, con Node 22 y sin paquetes externos. Guarda cada 
 - Ver cómo va: `node atlas.mjs estado`
 - Pruebas, sin IA ni cuota: `node pruebas/pruebas.mjs`
 - Instalar o reinstalar: `node instalar.mjs`
+- Crear la tarea del vigilante: `node instalar.mjs --vigilante`
+- Vigilante: `node atlas.mjs vigilante estado|registro|activar|apagar`
 - Iniciar en modo automático: `claude --permission-mode auto --remote-control` desde `C:\ATLAS`. Claude Code no acepta el modo automático desde la configuración del proyecto.
+
+## Quién es Lior
+Un mensaje cuenta como suyo solo si Claude Code lo marca así en la transcripción, fuera del texto (`autoria.mjs`). No cuentan los mensajes de otras conversaciones, los de un programa, los del vigilante ni un texto que ya venía puesto al abrir la terminal. Sin marca reconocida, la misión sigue esperando. La copia de un mensaje de Lior que adjunta el servidor sirve para empezar o aprobar, pero no quita una espera.
+
+## Permisos en una frase
+`delicado.mjs` escribe la pregunta a partir de la acción real: qué se borra, a quién se escribe o qué se publica. Una acción delicada va sola en su comando. Si no puede explicarse, se rechaza.
+
+## Vigilante y cuota
+`vigilante.mjs` corre cada 2 minutos como tarea de Windows, sin IA y sin ventana. Si la conversación de una misión se cerró, la abre otra vez; al tercer intento sin avance la bloquea. Nunca reanuda una misión cancelada ni una pausa de Lior. No toca las conversaciones que abrió la app de Claude. Lee la cuota con `/usage`, que no gasta. Al 94 % la misión hace su último guardado, se pausa y continúa sola tras el reinicio. Registro: `Misiones/vigilante.log`.
+
+Lo que llega tras más de 30 minutos sin conexión se confirma antes de hacerse. Cancelar o detener se obedece enseguida.
 
 ## Cómo reconoce un "no"
 Cada acción deja una señal al pedir permiso y otra al ejecutarse. Al final de cada grupo de acciones, si una pidió permiso y no se ejecutó, cuenta como un "no": la misión pasa a `esperando_lior` y se corta el turno. También cuenta si la negativa interrumpe el turno. Un comando que falla, o que frena el clasificador del modo automático, no cuenta. Los mensajes automáticos no quitan la espera.
@@ -23,7 +36,9 @@ Cada acción deja una señal al pedir permiso y otra al ejecutarse. Al final de 
 - Las reglas de permiso comparan el texto del comando y no lo cubren todo.
 - El verificador ejecuta la comprobación, pero no juzga si es buena. Por eso Lior ve las condiciones antes de empezar.
 - Antes de borrar con `rm -r`, `Remove-Item` y similares pregunta siempre, salvo si todo queda dentro de la carpeta temporal de la conversación. Un programa propio que borre archivos por dentro no pasa por esta pregunta.
+- Un programa que escriba con el teclado de la PC no se distingue de Lior.
+- El vigilante funciona con la sesión de Windows abierta: tras un reinicio hay que entrar con la clave.
 - Los comandos de las comprobaciones corren con `cmd.exe`.
 
 ## Deshacer
-Repón la copia más reciente de `.claude/settings.json.<fecha>.copia`. No se borra ninguna misión.
+Repón la copia más reciente de `.claude/settings.json.<fecha>.copia`. No se borra ninguna misión. Para volver a la etapa 2: `node atlas.mjs vigilante apagar`, `git checkout etapa-2` y la copia de ajustes.
