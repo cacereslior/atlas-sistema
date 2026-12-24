@@ -24,7 +24,7 @@ export function esSi(t) { const l = llano(t).split(/[^a-z0-9]+/).filter(Boolean)
 export const corrige = (t) => /^(mejor|no |espera|cambia|cancela|corrige|corrijo|en vez|ya no|detente|deten|para de|deja de|a (esa|ese|esos|esas|\S+) no)/.test(llano(t) + ' ');
 
 const corto = (t, n = 90) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const SERVICIOS = [[/gmail/i, 'gmail', 'Gmail'], [/drive/i, 'drive', 'Google Drive'], [/calendar/i, 'cal', 'Calendar'], [/classroom/i, 'class', 'Classroom'], [/github/i, 'github', 'GitHub'], [/chrome|browser/i, 'nav', 'Chrome'], [/blender/i, 'blender', 'Blender']];
+const SERVICIOS = [[/gmail/i, 'gmail', 'Gmail'], [/claude_ai_Claude_Docs|1a59c906/i, 'cdocs', 'Claude Docs'], [/google_docs|e12d7930/i, 'docs', 'Google Docs'], [/sheets|10073123/i, 'sheets', 'Google Sheets'], [/vercel|48dc0551/i, 'vercel', 'Vercel'], [/supabase|1c3f6bf1/i, 'supabase', 'Supabase'], [/canva|426d4b87/i, 'canva', 'Canva'], [/figma|4464d946/i, 'figma', 'Figma'], [/elevenlabs|116503f7/i, 'eleven', 'ElevenLabs'], [/drive/i, 'drive', 'Google Drive'], [/calendar/i, 'cal', 'Calendar'], [/classroom/i, 'class', 'Classroom'], [/github/i, 'github', 'GitHub'], [/chrome|browser/i, 'nav', 'Chrome'], [/blender/i, 'blender', 'Blender']];
 const VERBOS = { Read: 'Lee', Write: 'Escribe', Edit: 'Cambia', NotebookEdit: 'Cambia', Glob: 'Busca archivos', Grep: 'Busca en archivos' };
 // Lee, busca o crea archivos con un comando: en el chat sale como «Tus archivos» o «Cerebro», no como «Tu PC»
 const DE_ARCHIVOS = /(^|[;&|(\n]\s*)(cat|ls|head|tail|less|grep|rg|find|sed|awk|wc|cp|mv|mkdir|touch|tee|dir|type|Get-Content|Get-ChildItem|Select-String|Set-Content|Out-File|New-Item|Copy-Item)\b/i;

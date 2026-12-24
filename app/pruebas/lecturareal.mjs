@@ -1,0 +1,4 @@
+// Lectura real, solo de consulta, de cada cuenta, Blender e Internet. Gasta un poco de cuota. No muestra ni guarda lo leído.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { Conexiones } from '../conectar.mjs';
+const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'lectura-')), t0 = Date.now(), prefs = {}, ids = process.argv[2]?.split(',') || ['gmail', 'drive', 'docs', 'sheets', 'cal', 'vercel', 'supabase', 'canva', 'figma', 'eleven', 'cdocs', 'web', 'blender'];
+const c = new Conexiones({ C: { raiz: carpeta }, carpeta, prefs, guardar: () => {}, decir: (x) => console.log(x), cambio: () => { if (ids.every((id) => ['lista', 'fallo'].includes(c.estado(id)))) { for (const id of ids) console.log(c.estado(id) === 'lista' ? 'BIEN' : 'MAL ', id, c.porque(id), c.errores?.[id] || ''); console.log(Math.round((Date.now() - t0) / 1000), 's'); fs.rmSync(carpeta, { recursive: true, force: true }); process.exit(); } } }); c.encender(ids);

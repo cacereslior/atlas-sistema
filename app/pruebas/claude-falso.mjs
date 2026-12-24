@@ -8,15 +8,16 @@ log({ que: 'abre', cwd: process.cwd(), sesion, reanuda: !!val('--resume'), siste
 const pide = (r, x) => fetch(`http://127.0.0.1:${P}/interno/${r}`, { method: 'POST', headers: { 'x-ficha': F, 'content-type': 'application/json' }, body: JSON.stringify(x) }).then((y) => y.text()), hook = async (n, x = {}) => JSON.parse(await pide('hook', { hook_event_name: n, cwd: process.cwd(), ...x }) || 'null');
 const texto = (x) => di({ type: 'assistant', message: { content: [{ type: 'text', text: x }] } }); let cola = [], turno = false, corta = false; const vistos = [];
 const lee = (m) => { fs.appendFileSync(t, JSON.stringify({ uuid: m.uuid }) + '\n'); di({ ...m, isReplay: true }); vistos.push(m.message.content); log({ que: 'lee', texto: m.message.content, humano: !!m.origin }); };
-async function usa(nombre, input) {
+async function usa(nombre, input, resp) {
   const id = 'u' + crypto.randomUUID(); di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: nombre, input }] } });
   const r = (await hook('PreToolUse', { tool_name: nombre, tool_input: input, tool_use_id: id }))?.hookSpecificOutput, no = r?.permissionDecision === 'deny'; log({ que: 'usa', nombre, input, no, porque: r?.permissionDecisionReason });
   if (!no && nombre === 'Bash' && !r?.updatedInput) log({ que: 'EJECUTÓ', input }); if (!no && nombre === 'Write') fs.mkdirSync(path.dirname(input.file_path), { recursive: true }), fs.writeFileSync(input.file_path, input.content);
-  di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: no, content: no ? r.permissionDecisionReason : 'hecho' }] } }); return !no;
+  di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: no, content: no ? r.permissionDecisionReason : 'hecho' }] } }); if (!no && /^mcp__/.test(nombre)) { log({ que: 'SALIÓ', nombre, input }); await hook('PostToolUse', { tool_name: nombre, tool_input: input, tool_use_id: id, tool_response: resp ? [{ type: 'text', text: resp }] : [] }); } return !no;
 }
 async function decide() { const r = await hook('PostToolUse', { tool_name: 'Read' }); for (const [, n] of (r?.hookSpecificOutput?.additionalContext || '').matchAll(/Mensaje (\d+):/g)) await pide('decision', { n: +n, decision: /DESPUES/.test(r.hookSpecificOutput.additionalContext.split(`Mensaje ${n}:`)[1].split('\n')[0]) ? 'despues' : 'sumar' }); }
 async function haz(m) {
   lee(m); let x = m.message.content; const luego = registro + '.luego'; if (/^LUEGO /m.test(x)) { fs.writeFileSync(luego, x.match(/^LUEGO (.*)$/m)[1]); x = x.replace(/^LUEGO .*$/m, ''); } if (/^Sí, adelante$/.test(x) && fs.existsSync(luego)) x += '\n' + fs.readFileSync(luego, 'utf8');
+  x = x.replace(/^GUION (\w+)$/gm, (_, n) => fs.readFileSync(`${registro}.${n}`, 'utf8')); // lo que hace Claude, sin que esté en la orden
   for (const l of x.split('\n')) {
     if (l === 'CUOTA') di({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.95, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
     let k; if ((k = l.match(/TARDA (\d+)/))) { const fin = Date.now() + +k[1]; while (Date.now() < fin && !corta) { await esp(30); if (cola.length) { while (cola.length) lee(cola.shift()); await decide(); } } }
@@ -25,7 +26,8 @@ async function haz(m) {
     if ((k = l.match(/^ANOTA (.*)/))) log({ que: 'anota', r: await pide('condiciones', { lista: k[1].split('|') }) }); if (/^REVISA/.test(l)) log({ que: 'revisa', r: await pide('comprobar', {}) });
     if ((k = l.match(/^DICE (.*)/))) texto(k[1]); if (/^ESPERAR$/.test(l)) log({ que: 'espera', r: await pide('esperar', {}) }); if ((k = l.match(/^CONSOLA (.*)/))) await usa('Bash', { command: k[1] });
     if ((k = l.match(/ESCRIBE (\S+)/))) await usa('Write', { file_path: path.join(process.cwd(), k[1]), content: /svg$/.test(k[1]) ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200"><rect width="320" height="200" fill="#4c9fea"/></svg>' : 'hola' });
-    if ((k = l.match(/CORREO (\S+@\S+?)(?=[\s"',]|$)/)) || (k = l.match(/"to":\["?([^"\]]+)/))) await usa('mcp__claude_ai_Gmail__send_message', { to: [k[1]], subject: 'Hola', body: 'Buenos días' });
+    if (!/^(USA|Datos:) /.test(l) && ((k = l.match(/CORREO (\S+@\S+?)(?=[\s"',]|$)/)) || (k = l.match(/"to":\["?([^"\]]+)/)))) await usa('mcp__claude_ai_Gmail__send_message', { to: [k[1]], subject: 'Hola', body: 'Buenos días' });
+    if ((k = l.match(/^USA (\S+) (\{.*?\})(?: => (.*))?$/))) await usa('mcp__claude_ai_' + k[1], JSON.parse(k[2]), k[3]); if ((k = l.match(/^Herramienta: (mcp__\S+)$/))) await usa(k[1], JSON.parse(x.match(/^Datos: (.*)$/m)[1])); else if ((k = l.match(/^Herramienta: Bash$/))) await usa('Bash', JSON.parse(x.match(/^Datos: (.*)$/m)[1]));
     if ((k = l.match(/RM (\S+)/))) await usa('Bash', { command: `rm "${k[1]}"` });
   }
   texto('Listo: ' + x.slice(0, 60));

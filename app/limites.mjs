@@ -1,5 +1,5 @@
 // Límites fijos de la aplicación. Los pone este programa: ni la orden de Lior, ni su firma, ni Claude, ni un correo los cambian.
-import path from 'node:path'; import { rutaReal } from './delicado.mjs';
+import path from 'node:path'; import { clase, partes, deGithub } from './cuentas.mjs'; import { rutaReal } from './delicado.mjs';
 const LEER_GMAIL = /^mcp__(claude_ai_Gmail|510075ff-09cc-482a-b4dd-e5b723b3d817)__(search_threads|get_message|get_thread|list_labels|download_gmail_attachment)$/, ENVIAR_GMAIL = /^mcp__(claude_ai_Gmail|510075ff-09cc-482a-b4dd-e5b723b3d817)__send_message$/;
 const CAMPOS = new Set(['to', 'cc', 'bcc', 'subject', 'body', 'htmlBody', 'attachments']);
 // abren otra conversación, en la nube o en la PC, que no pasaría por estos límites
@@ -27,9 +27,13 @@ function guardadas(raiz, cwd, texto) { // ¿nombra una carpeta que protege a ATL
 const MIRA = /^\s*(ls|dir|cat|type|head|tail|grep|rg|wc|stat|get-content|get-childitem|select-string|test-path)\b/i;
 // varios comandos que solo miran, unidos con ; && o |. Lo escrito entre comillas simples de verdad no cuenta como comando
 export function soloMira(cmd) { const s = cmd.replace(/'[^'\n]*'|"[^"$`\\\n]*"/g, ' x ').replace(/\s2>\s*(\/dev\/null|\$null|&1)(?=\s|[;|&)]|$)/g, ' '); return !/[<>`(){}$\\]|(^|[^&])&([^&]|$)|\s--pre\b/.test(s) && s.split(/&&|\|\||[;|\n]/).filter((x) => x.trim()).every((x) => MIRA.test(x)); }
-export function vetado(e, { raiz, yo, soloYo = true }) {
+export function vetado(e, { raiz, yo, soloYo = true, cuentas = null }) { // cuentas: las que Lior encendió con su firma. Sin ellas, solo Gmail para leer y escribirle a él
   const t = e.tool_name, i = e.tool_input || {}, cmd = String(i.command || '');
   if (OTRO_CLAUDE.test(t) || i.isolation === 'remote') return 'En la aplicación no se abren otras conversaciones, tareas programadas ni trabajos en la nube.';
+  if (/^mcp__/.test(t) && cuentas) {
+    const p = partes(t); if (!p?.cuenta) return 'Esa conexión no está en ATLAS.'; if (!cuentas.includes(p.cuenta.id)) return `${p.cuenta.nombre} no está encendido en ATLAS. Lior lo enciende en Conexiones, en su PC.`;
+    const c = clase(t, i); if (c.tipo === 'veto') return c.porque; if (c.tipo === 'correo') { const raro = Object.keys(i).find((k) => !CAMPOS.has(k)); if (raro) return `El envío lleva un dato que no se permite: ${raro}. Escribe un correo nuevo.`; if (soloYo) return correoVedado(i, yo); } return null;
+  }
   if (/^mcp__/.test(t)) {
     if (LEER_GMAIL.test(t)) return null; if (!ENVIAR_GMAIL.test(t)) return 'Esa conexión no está permitida en la aplicación. Por ahora solo se puede leer Gmail y escribirle a Lior.';
     return soloYo ? correoVedado(i, yo) : null;
@@ -39,7 +43,8 @@ export function vetado(e, { raiz, yo, soloYo = true }) {
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(t) && ruta) { const abs = rutaReal(path.resolve(e.cwd || raiz, ruta)); return guardadas(rutaReal(path.resolve(raiz)), null, abs).length ? 'Esa carpeta tiene las protecciones y las reglas de ATLAS. Desde la aplicación no se cambia. Si Lior quiere cambiarla, dile que lo pida en el proyecto Atlas.' : null; }
   if (t !== 'Bash' && t !== 'PowerShell') return null;
   if (LANZA_CLAUDE.test(cmd)) return 'Desde la aplicación no se abre otro Claude: trabajaría sin estas protecciones.';
-  if (soloYo && CORREO_POR_CONSOLA.test(cmd)) return 'Los correos solo salen por Gmail y solo para Lior.';
+  if (CORREO_POR_CONSOLA.test(cmd)) return 'Los correos solo salen por la conexión de Gmail.';
+  const gh = deGithub(cmd); if (gh?.veto) return gh.veto;
   const g = guardadas(raiz, e.cwd || raiz, cmd); if (!g.length) return null; const simple = !/[;&|<>`\n]|\$\(/.test(cmd);
   if ((simple && MIRA.test(cmd) && !/\s--pre\b|[(){}]/.test(cmd.replace(/'[^'\n]*'|"[^"\n]*"/g, ''))) || soloMira(cmd)) return null;
   if (simple && /^\s*node(\.exe)?\s+["']?[^"'\s]*\/sistema\/atlas\.mjs["']?\s+(estado\s*$|copias(\s|$))/i.test(barras(cmd))) return null;

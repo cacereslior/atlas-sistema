@@ -64,3 +64,8 @@ Lo que no se vio de verdad:
 | Maquetas o «espera mi sí» | `ver.mjs` con un Claude de mentira y `verreal.mjs` con Claude de verdad, con «Tu orden ya es el permiso» encendido | Solo creó la maqueta y esperó |
 
 Sin ver de verdad: el iPhone real de Lior. En Safari, el bloqueo de llamadas directas entre aparatos (WebRTC) es una barrera más débil que en Chrome; la página no tiene datos de ATLAS que mandar. Los récords de un juego se pierden al cerrar la página. No se repitió `union.mjs`, para cuidar la cuota.
+
+## Después del cierre (24 de diciembre, tarde)
+
+- **Encuadre, versión 36ec, 15:46.** 28 combinaciones de tamaño y zoom sin reiniciar la página, y el juego real «Atrapa estrellas». Con Chrome; falta Safari real.
+- **Conexiones, versión cb84, 16:15.** Reglas con destinatarios inventados y textos trampa (`reglas.mjs`), la tarjeta de punta a punta (`tarjetas.mjs`), Claude real con un Gmail inventado (`permiso.mjs`, `union.mjs`) y una lectura real de 13 conexiones (`lecturareal.mjs`). En Claude Docs se lee su guía, porque no ofrece listar documentos.

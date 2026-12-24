@@ -56,6 +56,8 @@ export function archivoDe(a, ref = '') { // ref: solo en ensayos, porque Claude 
   if (a.filename && llano(a.filename) !== llano(path.basename(m[2])) && llano(a.filename) !== llano(path.basename(m[2])).replace(/^[0-9a-f]{8}-/, '')) return { rechazo: 'El nombre del adjunto debe ser el del archivo.' };
   return { ruta: path.resolve(m[2]) };
 }
+export const niegaEnviar = (textos) => { let n = false; for (const t of textos) { const x = llano(t); if (NO_ENVIAR.test(x)) n = true; else if (x.match(ENVIAR)) n = false; } return n; };
+export const conSiempre = (a, dir) => ({ ...a, enviar: { nombres: [], grupo: false, ami: false, tope: MAXIMO, no: [], ...a.enviar, correos: [...(a.enviar?.correos || []), dir], nadie: false } });
 export const esCorreo = (tool, i = {}) => /__(send_message|reply|forward)$/.test(tool) && ('to' in i || 'body' in i || 'htmlBody' in i);
 const soloDir = (x) => (String(x).match(CORREO)?.[0] || String(x)).toLowerCase();
 export const paraQuien = (i) => [...new Set([].concat(i.to || [], i.cc || [], i.bcc || []).map(soloDir))];
