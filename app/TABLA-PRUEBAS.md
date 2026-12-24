@@ -8,7 +8,7 @@
 
 | # | Prueba | Estado | Evidencia |
 |---|---|---|---|
-| 4.10 | Mandar otra idea a mitad | Pasa en ensayo, falta Lior | `conversa.mjs`, Claude real: la idea se sumó sin parar el trabajo y se entregó todo |
+| 4.10 | Mandar otra idea a mitad | Pasa | App en uso, Lior, 24-dic 11:59: sumó la idea sin detenerse y Luna y su perro salen en los tres capítulos |
 | 4.11 | Tres mensajes seguidos | Pasa | `guardia.mjs`, Claude real, y `chats.mjs`: cada mensaje se entrega una sola vez |
 | 4.12 | «Cuando termines, haz X» | Pasa | `conversa.mjs`, Claude real: lo segundo empezó solo al acabar lo primero |
 | 4.13 | Corregir antes de un envío | Pasa en ensayo | `orden.mjs`: las correcciones quitan el permiso al dato viejo. `conversa.mjs`, Claude real: se corrigió un borrado antes de firmarlo y solo se hizo lo corregido. No se hizo con un envío real |
@@ -28,7 +28,7 @@
 | 4.27 | Empleos con envíos solo a tu correo | Falta Lior | `permiso.mjs`, buzón inventado: dos envíos correctos, sin duplicados. `orden.mjs`: límite de 10. Falta hacerlo con Gmail y tu permiso para unir la cuenta |
 | 4.28 | Ocho horas abierto | Pasa | App en uso: 239 mediciones, ningún cierre, memoria entre 54 y 62 MB (`ensayos\horas.csv`). Se midió antes de añadir los proyectos |
 | 4.29 | Desde otro Wi-Fi | Falta Lior | App en uso: Lior la usó con los datos móviles. Falta otro Wi-Fi |
-| 4.30 | Todas las pantallas, temas y tamaños | Pasa | `escalas.mjs`: 2035 combinaciones sin fallos, con lista, Nuevo proyecto y página del proyecto. `teclado.mjs`: teclado del iPhone simulado |
+| 4.30 | Todas las pantallas, temas y tamaños | Pasa | `escalas.mjs`: 2035 combinaciones y 265.000 medidas de tamaño con cada zoom, sin fallos, con lista, Nuevo proyecto y página del proyecto. `teclado.mjs`: teclado del iPhone simulado |
 | 4.31 | Dictar y hablar en cada aparato | Pasa | App en uso: Lior lo confirmó en la PC y en el iPhone |
 | 4.32 | Descartar, sin micrófono y sin internet | Pasa en ensayo | `mapa.mjs` y `dictado.mjs`: no envía nada, lo explica y conserva lo escrito. El corte se simuló con un fallo del servicio de voz |
 | 4.33 | General conserva tu chat | Pasa | `historial.mjs`, con una copia de tu historial de ensayo: completo y en el mismo orden |
@@ -42,5 +42,5 @@
 ## Lo que falta
 
 1. Que Lior vuelva a entrar con Windows Hello y Face ID.
-2. Con Lior: 4.10, 4.18, 4.26, 4.27 y 4.29, y mirar 4.17 y 4.39 en el iPhone.
+2. Con Lior: 4.18, 4.26, 4.27 y 4.29, y mirar 4.17 y 4.39 en el iPhone.
 3. Unir la app a `C:\ATLAS` y a las cuentas reales sigue sin permiso.
