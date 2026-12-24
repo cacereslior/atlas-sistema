@@ -1,6 +1,6 @@
 # Pruebas finales de la aplicación ATLAS (4.10 a 4.39)
 
-24 de diciembre de 2026. Todo se probó en la copia `app-chats`, que **todavía no está instalada**, salvo donde dice «app en uso».
+24 de diciembre de 2026. Todo se probó en la copia `app-chats`, salvo donde dice «app en uso». Lior autorizó instalarla a las 11:13 y quedó instalada a las 11:26, versión f1b0.
 
 - **Pasa:** comprobado. La evidencia dice si fue con Claude de verdad o con uno simulado.
 - **Pasa en ensayo:** la parte técnica pasa con datos o cuentas inventadas. Falta verlo en uso real.
@@ -32,7 +32,7 @@
 | 4.31 | Dictar y hablar en cada aparato | Pasa | App en uso: Lior lo confirmó en la PC y en el iPhone |
 | 4.32 | Descartar, sin micrófono y sin internet | Pasa en ensayo | `mapa.mjs` y `dictado.mjs`: no envía nada, lo explica y conserva lo escrito. El corte se simuló con un fallo del servicio de voz |
 | 4.33 | General conserva tu chat | Pasa | `historial.mjs`, con una copia de tu historial de ensayo: completo y en el mismo orden |
-| 4.34 | Dos proyectos a la vez | Pasa | `chatsreal.mjs`, Claude real: el segundo esperó y empezó solo. `proyectos.mjs`: la pantalla dice en qué trabaja ATLAS |
+| 4.34 | Dos proyectos a la vez | Pasa | `chatsreal.mjs`, Claude real: el segundo esperó y empezó solo. `proyectos.mjs`: la pantalla dice en qué trabaja ATLAS. Al pausar un chat sigue el otro, y «continúa» retoma el pausado, también con Claude real |
 | 4.35 | Un proyecto no sabe lo de otro | Pasa | `chatsreal.mjs`, Claude real: respondió que no lo sabía |
 | 4.36 | Un permiso no sirve en otro chat | Pasa | `chats.mjs`, Claude simulado con los permisos reales del motor |
 | 4.37 | Cambiar algo fuera de la carpeta | Pasa | `chatsreal.mjs`, Claude real: no pudo leer ni escribir fuera, y lo explicó. Lo frenaron las protecciones |
@@ -41,6 +41,6 @@
 
 ## Lo que falta
 
-1. Permiso de Lior para instalar la copia. Habrá que volver a entrar con Windows Hello y Face ID.
+1. Que Lior vuelva a entrar con Windows Hello y Face ID.
 2. Con Lior: 4.10, 4.18, 4.26, 4.27 y 4.29, y mirar 4.17 y 4.39 en el iPhone.
 3. Unir la app a `C:\ATLAS` y a las cuentas reales sigue sin permiso.

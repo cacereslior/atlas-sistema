@@ -2,7 +2,7 @@
 // Solo escucha en esta PC. Uso: node motor.mjs [config.json]
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { Claves } from './claves.mjs'; import { aceptarWS } from './ws.mjs'; import { Chats } from './chats.mjs'; import { abrirClaude } from './claude.mjs'; import { revisar, borrados, rutaReal } from './delicado.mjs'; import { proteger, limpiar } from './copias.mjs'; import { REGLAS } from './conexiones.mjs'; import { Acceso } from './acceso.mjs'; import { crearVapid, avisar } from './avisos.mjs'; import { leerClave } from './secretos.mjs'; import { transcribir } from './voz.mjs'; import { abrirTunel } from './tunel.mjs'; import { alcance, fueraDeOrden, frase as cubre, esCorreo, paraQuien, nombraArchivo, buscaCodigos, tapaCodigos } from './orden.mjs'; import { Papelera } from './papelera.mjs'; import { Complementos } from './complementos.mjs';
-import { esParar, corrige, describir, explicar } from './textos.mjs';
+import { esParar, esSeguir, corrige, describir, explicar } from './textos.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url)), WEB = path.join(AQUI, process.env.ATLAS_BORRADOR ? 'web-borrador' : 'web'); // la variable solo la usan las pruebas
 const C = { puerto: 8790, raiz: null, datos: path.join(AQUI, 'datos'), modelo: null, modo: 'auto', bloqueoMin: 15, cierreMin: 5, limiteCuota: 0.94, extra: [], permitir: [], ...JSON.parse(fs.readFileSync(process.argv[2] || path.join(AQUI, 'config.json'), 'utf8')) };
@@ -82,17 +82,13 @@ const rutaTexto = (m) => m.texto + (m.adjuntos?.length ? `\n\nArchivos que adjun
 // una sola fila: si Claude está en otro chat, el mensaje queda guardado y sale cuando le toque
 const otroEnCuota = () => chats.todos().some((h) => h !== H && h.pausa?.por === 'cuota');
 const puede = () => !parando && ((ocupado && act === H) || (!ocupado && !otroEnCuota()));
-// «Hazlo ya» en otro chat: 'accion' termina la acción en curso, pausa ese trabajo y lo retoma después; 'trabajo' espera a que acabe entero
-const HAZLO_YA = C.hazloYa || 'accion'; let cede = false;
-function hazloYa(h) { if (!h.esperaTurno()) throw Error('Ese trabajo ya no está en espera.'); chats.ordenar([h.id, ...chats.fila().map((x) => x.id).filter((x) => x !== h.id)]); emitirVivo(); if (!ocupado) { siguiente(); return { ok: true }; } if (HAZLO_YA === 'accion' && !parando) { cede = true; if (preguntas.size) cederTurno(); } return { ok: true }; }
-function cederTurno() { if (!cede) return; cede = false; if (ocupado && !parando) en(act, () => detener('turno')); }
 function quitarDeFila(h) { // si ya había empezado, se detiene como con «Para»; si no, sale de la fila sin hacer nada
   if (!h.esperaTurno()) throw Error('Ese trabajo ya no está en espera.'); chats.salioDeFila(h.id);
-  return en(h, () => { if (H.pausa || [...H.mensajes.values()].some((m) => m.trabajo === H.trabajo.id && m.estado === 'leido')) { if (H.pausa) H.poner('sigue', {}); detener('lior'); return { ok: true }; } for (const m of H.porEntregar()) H.poner('quitado', { id: m.id }); H.poner('fin', { id: H.trabajo.id, bien: true, quitado: true }); emitirVivo(); return { ok: true }; });
+  return en(h, () => { if ([...H.mensajes.values()].some((m) => m.trabajo === H.trabajo.id && m.estado === 'leido')) { detener('lior'); return { ok: true }; } for (const m of H.porEntregar()) H.poner('quitado', { id: m.id }); H.poner('fin', { id: H.trabajo.id, bien: true, quitado: true }); emitirVivo(); return { ok: true }; });
 }
 function siguiente() {
   if (ocupado || parando) return; const l = chats.todos(); if (l.some((h) => ['cuota', 'pago', 'fallo'].includes(h.pausa?.por))) return emitirVivo();
-  const h = chats.fila()[0]; if (h) en(h, () => { chats.salioDeFila(h.id); if (h.pausa) { H.poner('sigue', {}); return automatico('Lior puso antes otro trabajo y ya terminó. Comprueba qué quedó hecho antes de repetir nada y sigue con este.'); } for (const m of h.porEntregar()) entregar(m, 'next'); });
+  const h = chats.fila()[0]; if (h) en(h, () => { chats.salioDeFila(h.id); for (const m of h.porEntregar()) entregar(m, 'next'); });
 }
 function entregar(m, prioridad) {
   if (!puede() || H.pausa) return emitirVivo();
@@ -113,13 +109,14 @@ function deLior({ id, texto, adjuntos = [] }, aparato) {
   if (H.mensajes.has(id)) return { ok: true, repetido: true };
   texto = String(texto || '').trim(); if (!texto && !adjuntos.length) throw Error('El mensaje está vacío.'); if (texto.length > 50000) throw Error('El mensaje es demasiado largo.');
   adjuntos = adjuntos.map((a) => { const r = path.resolve(String(a.ruta)); if (path.dirname(r) !== path.resolve(D('adjuntos')) || !fs.existsSync(r)) throw Error('Adjunto desconocido.'); return { nombre: path.basename(r).slice(9), ruta: r }; });
-  const parar = !adjuntos.length && esParar(texto), activo = !!H.trabajo;
+  const parar = !adjuntos.length && esParar(texto), activo = !!H.trabajo, seguir = !parar && !adjuntos.length && activo && !!H.pausa && H.pausa.por !== 'cuota' && esSeguir(texto);
   if (!activo && !parar) { const t = crypto.randomUUID(); H.poner('trabajo', { id: t, titulo: titulo(texto || adjuntos[0].nombre) }); }
-  H.poner('mensaje', { id, num: H.num(), texto, ...(adjuntos.length && { adjuntos }), aparato: aparato.nombre, trabajo: H.trabajo?.id, primero: !activo, ...(parar && { parar: true }) }, { firme: true });
+  H.poner('mensaje', { id, num: H.num(), texto, ...(adjuntos.length && { adjuntos }), aparato: aparato.nombre, trabajo: H.trabajo?.id, primero: !activo, ...(parar && { parar: true }), ...(seguir && { seguir: true }) }, { firme: true });
   if (!activo && !parar) decirAlcance();
   if (!H.info.titulo) { H.info.titulo = titulo(texto || adjuntos[0].nombre); chats.guarda(); }
   if (parar) { H.poner('leido', { id }); if (activo) detener('lior'); else H.poner('texto', { texto: 'No había nada en marcha. No hice ningún cambio.' }); return { ok: true }; }
-  if (H.pausa && !['cuota', 'turno'].includes(H.pausa.por)) H.poner('sigue', {});
+  if (seguir) { H.poner('leido', { id }); continuar(); return { ok: true }; } // «continúa» hace lo mismo que el botón
+  if (H.pausa && H.pausa.por !== 'cuota') H.poner('sigue', {});
   if (H.pausa?.por === 'cuota') return { ok: true }; // queda guardado hasta el reinicio de la cuota
   for (const m of H.porEntregar()) entregar(m, activo && corrige(m.texto) ? 'now' : 'next');
   return { ok: true };
@@ -140,14 +137,14 @@ function parado(por) {
   if (por === 'lior') {
     const hechos = [...H.usos.values()].filter((u) => u.trabajo === H.trabajo?.id && u.bien);
     const l = [...new Set(hechos.map((u) => u.que))], corte = [...H.usos.values()].filter((u) => u.trabajo === H.trabajo?.id && u.corte).map((u) => u.que).join(', '), c = corte ? `\n\nCorté a la mitad: ${corte}.` : '';
-    H.poner('texto', { texto: l.length ? `Me detuve. Alcancé a hacer esto:\n${l.slice(-8).map((x) => `- ${x}`).join('\n')}${c}\n\nNo deshice nada. Escríbeme cómo sigo o toca Continuar.` : `${corte ? `Me detuve.${c}` : 'Me detuve antes de hacer ningún cambio.'} Escríbeme cómo sigo o toca Continuar.` });
+    H.poner('texto', { texto: l.length ? `Me detuve. Alcancé a hacer esto:\n${l.slice(-8).map((x) => `- ${x}`).join('\n')}${c}\n\nNo deshice nada. Cuando quieras, toca Continuar o dime «continúa».` : `${corte ? `Me detuve.${c}` : 'Me detuve antes de hacer ningún cambio.'} Cuando quieras, toca Continuar o dime «continúa».` });
   }
   emitirVivo(); siguiente();
 }
 function continuar() {
   if (!H.pausa || (parando && act === H)) return; H.poner('sigue', {});
   const espera = H.porEntregar();
-  if (H.trabajo) automatico('Lior tocó Continuar. Comprueba qué quedó hecho antes de repetir nada y sigue.');
+  if (H.trabajo) automatico('Lior pidió continuar. Comprueba qué quedó hecho antes de repetir nada y sigue.');
   for (const m of espera) entregar(m, 'next');
 }
 
@@ -187,7 +184,7 @@ let relojCuota = null;
 function esperarCuota() { const h = H; if (H.pausa?.por !== 'cuota') return; clearTimeout(relojCuota); const ms = Date.parse(H.pausa.hasta) + 60e3 - Date.now(); relojCuota = setTimeout(() => en(h, () => (Date.parse(H.pausa?.hasta) + 60e3 > Date.now() ? esperarCuota() : continuar())), Math.min(Math.max(ms, 1000), 3600e3)); }
 
 function terminoTurno(m) {
-  parcial = ''; cede = false;
+  parcial = '';
   if (parando) return parado(parando.por);
   if (m.is_error && m.subtype !== 'error_during_execution') { const t = String(m.result || m.errors?.join(' ') || ''); H.poner('aviso', { nivel: 'error', texto: /log ?in|authenticat|OAuth|401/i.test(t) ? 'La sesión de Claude venció. Abre Claude Code, entra con tu cuenta y vuelve a escribirme.' : `Claude tuvo un problema: ${t.slice(0, 300) || m.subtype}` }); }
   // un mensaje ya entregado y todavía sin leer abre su propio turno: el trabajo sigue
@@ -308,7 +305,6 @@ function alHook(e) {
   if (n === 'PreToolUse') {
     vigilados.add(e.tool_use_id);
     const no = (t) => ({ hookSpecificOutput: { hookEventName: n, permissionDecision: 'deny', permissionDecisionReason: t } });
-    if (cede && ![...H.usos.values()].some((u) => !u.fin && u.id !== e.tool_use_id)) { setImmediate(cederTurno); return no('Lior puso antes otro trabajo. Este sigue después. No hagas nada más por ahora.'); }
     if (parando || H.pausa) return no('Lior detuvo el trabajo. No hagas nada más.');
     const i = e.tool_input || {}, cmd = String(i.command || ''), mio = /^\s*node "?[^"\n;&|<>$`]*mensaje\.mjs"? \d+ (sumar|despues|cambiar|responder)( ("[^"$`\\]*"|'[^']*'))?\s*$/.test(cmd) && cmd.replace(/\\/g, '/').toLowerCase().includes(PROPIO);
     if (mio) return null;
@@ -330,7 +326,6 @@ function alHook(e) {
     return null;
   }
   if (n === 'PostToolUse' || n === 'PostToolUseFailure') {
-    if (cede && ![...H.usos.values()].some((u) => !u.fin && u.id !== e.tool_use_id)) setImmediate(cederTurno);
     const tapado = n === 'PostToolUse' && /^mcp__/.test(e.tool_name) && tapaCodigos(e.tool_response);
     const xs = [...H.sinDecidir(), ...H.sinLeer().filter((m) => m.trabajo === H.trabajo?.id && !m.decision)];
     if (tapado) return { hookSpecificOutput: { hookEventName: n, updatedToolOutput: tapado, additionalContext: 'ATLAS tapó un código de acceso. No lo busques.' + (xs.length ? ` Hay mensajes de Lior sin decidir:\n${lista(xs)}` : '') } };
@@ -404,7 +399,7 @@ let invitacion = 0; // hasta cuándo puede registrarse un teléfono; la abre Lio
 const delRp = (q) => aparatos.filter((a) => (a.rp || 'localhost') === q.puerta.rp);
 const puedeRegistrar = (q) => (q.puerta === LOCAL ? !aparatos.length : Date.now() < invitacion);
 const buscarAp = (x) => aparatos.find((a) => a.credId === x.credId);
-const estadoDe = (h) => (act === h && (ocupado || parando) ? 'trabajando' : h.pausa && h.pausa.por !== 'turno' ? 'detenido' : h.trabajo ? 'espera' : 'libre');
+const estadoDe = (h) => (act === h && (ocupado || parando) ? 'trabajando' : h.pausa ? 'detenido' : h.trabajo ? 'espera' : 'libre');
 const lista = () => { const v = (x) => !x.borrado; return { proyectos: chats.d.proyectos.filter(v).map(({ id, nombre, instrucciones, carpeta, fijado, archivado, color = 0, creado }) => ({ id, nombre, instrucciones, carpeta, fijado, archivado: !!archivado, color, creado, archivos: chats.archivos(id), recuerda: recuerda(id), falta: !!carpeta && !existe(carpeta) })), chats: chats.todos().map((h) => ({ id: h.id, titulo: h.info.titulo || 'Chat nuevo', proyecto: h.info.proyecto || null, fijado: !!h.info.fijado, archivado: !!h.info.archivado, vacio: !h.ev.length, ultimo: h.ev.at(-1)?.hora || h.info.creado || null, estado: estadoDe(h), decisiones: h.permisos.size, nuevo: ultimoTexto(h).n > (chats.d.visto?.[h.id] ?? 0), resumen: ultimoTexto(h).t })), fila: chats.fila().map((h) => h.id) }; };
 const recuerda = (id) => { try { return fs.readFileSync(chats.nota(chats.proyecto(id)), 'utf8').replace(/^---\r?\n[\s\S]*?\n---\r?\n/, '').replace(/^#.*$/gm, '').replace(/[*_`[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160); } catch { return ''; } };
 const ultimoTexto = (h) => { const e = h.ev.findLast((x) => x.tipo === 'texto'); return { n: e?.n ?? 0, t: e ? e.texto.replace(/[*_#`]/g, '').replace(/\s+/g, ' ').slice(0, 90) : '' }; };
@@ -421,7 +416,7 @@ let tunel = null; function ponerTunel() { if (!FUERA || prefs.fuera === false) {
 const vapid = () => { let v = leer('vapid.json', null); if (!v) { v = crearVapid(); guardar('vapid.json', v); } return v; };
 const PUSH = /^https:\/\/(web\.push\.apple\.com|[\w-]+\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com)\//;
 function alTelefono(tipo, texto, h) { if (h.proyecto) texto = `${h.proyecto.nombre}: ${texto}`; for (const a of aparatos) if (a.sus && ![...S].some((w) => w.s?.ap === a && w.visible)) avisar(a.sus, { tipo, texto, chat: h.id }, vapid(), FUERA?.origen || 'https://localhost').then((r) => { if ([404, 410].includes(r.estado)) { delete a.sus; guardar('aparatos.json', aparatos); } }).catch((e) => registro('aviso', e.message)); }
-const oir = (h) => { h.oyentes.add((e) => { if (e.tipo === 'permiso') alTelefono('permiso', 'Necesito tu decisión.', h); else if (e.tipo === 'fin' && !e.quitado) alTelefono('fin', e.bien ? 'Terminé tu trabajo.' : 'El trabajo terminó con problemas.', h); else if (e.tipo === 'pausa' && !['lior', 'turno'].includes(e.por)) alTelefono('pausa', 'Me detuve. Abre ATLAS para ver por qué.', h);
+const oir = (h) => { h.oyentes.add((e) => { if (e.tipo === 'permiso') alTelefono('permiso', 'Necesito tu decisión.', h); else if (e.tipo === 'fin' && !e.quitado) alTelefono('fin', e.bien ? 'Terminé tu trabajo.' : 'El trabajo terminó con problemas.', h); else if (e.tipo === 'pausa' && e.por !== 'lior') alTelefono('pausa', 'Me detuve. Abre ATLAS para ver por qué.', h);
   for (const w of S) if (w.chat === h) w.enviar({ e }); if (/^(texto|quitado|mensaje|trabajo|fin|pausa|sigue|permiso|permiso_fin)$/.test(e.tipo)) emitirLista(); }); return h; };
 for (const h of chats.todos()) oir(h);
 let ep = null; const emitirParcial = () => { ep ??= setTimeout(() => { ep = null; for (const w of S) if (w.chat === act) w.enviar({ parcial }); }, 80); };
@@ -451,7 +446,7 @@ const abiertas = {
 };
 const privadas = {
   mensaje: (x, s) => en(chats.dame(x.chat), () => deLior(x, s.ap)), pausar: (x) => en(chats.dame(x.chat), () => { detener('lior'); return { ok: true }; }), continuar: (x) => en(chats.dame(x.chat), () => { continuar(); return { ok: true }; }), corregir: (x) => en(chats.dame(x.chat), () => corregir(x.num, x.que)),
-  hazloYa: (x) => hazloYa(chats.dame(x.chat)), quitarDeFila: (x) => quitarDeFila(chats.dame(x.chat)), ordenarFila: (x) => { if (!Array.isArray(x.ids)) throw Error('orden'); chats.ordenar(x.ids.map(String)); emitirVivo(); return { ok: true }; },
+  quitarDeFila: (x) => quitarDeFila(chats.dame(x.chat)), ordenarFila: (x) => { if (!Array.isArray(x.ids)) throw Error('orden'); chats.ordenar(x.ids.map(String)); emitirVivo(); return { ok: true }; },
   nota: (x) => { const p = chats.proyecto(x.id), f = chats.nota(p); return { texto: fs.existsSync(f) ? fs.readFileSync(f, 'utf8').slice(0, 30000) : '', nombre: p.nota }; },
   archivoProyecto: (x) => { const r = path.resolve(String(x.ruta)); if (path.dirname(r) !== path.resolve(D('adjuntos')) || !fs.existsSync(r)) throw Error('No encuentro ese archivo.'); const nombre = chats.ponerArchivo(x.id, r, path.basename(r).slice(9)); fs.rmSync(r); if (act.info.proyecto === x.id) soltar(); emitirLista(); return { ok: true, nombre }; },
   quitarArchivo: (x) => { papelera.tirar(chats.quitarArchivo(x.id, String(x.nombre))); if (act.info.proyecto === x.id) soltar(); emitirLista(); return { ok: true }; },

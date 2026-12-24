@@ -1,10 +1,12 @@
 // Qué quiso decir Lior con un mensaje, y cómo se explica en el chat lo que hace Claude.
 import path from 'node:path';
 const llano = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¡!¿?.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
-const RELLENO = '(?: (?:ya|ahora|ahorita|todo|eso|esto|atlas|por favor|porfa|mismo|el trabajo|lo que haces|lo que estas haciendo))*';
-const PARAR = new RegExp(`^(?:no )?(?:para|parar|parate|detente|detener|deten|detenlo|alto|stop|cancela|cancelar|cancelalo|pausa|pausar)${RELLENO}$`);
+const RELLENO = '(?: (?:ya|ahora|ahorita|todo|eso|esto|atlas|por favor|porfa|mismo|el trabajo|lo que haces|este|este chat|el chat|este trabajo|este proyecto|un momento|un rato|lo que estas haciendo))*';
+const PARAR = new RegExp(`^(?:no )?(?:para|parar|parate|detente|detener|deten|detenlo|alto|stop|cancela|cancelar|cancelalo|pausa|pausalo|pausar|(?:pon|ponte|ponlo|dejalo|deja|queda|quedate)(?: (?:esto|este chat|el chat|este trabajo))?(?: en)? pausa|haz(?: una)? pausa)${RELLENO}$`);
+const SEGUIR = new RegExp(`^(?:ya puedes |puedes |ahora )?(?:continua|continuar|continualo|continue|sigue|seguir|siguele|reanuda|reanudar|reanudalo|retoma|retomar|retomalo)(?: (?:con|trabajando|donde (?:te )?quedaste|desde donde (?:te )?quedaste))*${RELLENO}$`);
+export const esSeguir = (t) => SEGUIR.test(llano(t).replace(/^(atlas|oye|hey|si|ok|listo|ya|bueno) /, ''));
 // «Para» solo detiene. «Para el lunes hazme una lista» no.
-export const esParar = (t) => { const x = llano(t).replace(/^(atlas|oye|hey|no|ya) (?=(para|deten|alto|stop|cancela|pausa))/, ''); return PARAR.test(x); };
+export const esParar = (t) => { const x = llano(t).replace(/^(atlas|oye|hey|no|ya) (?=(para|deten|alto|stop|cancela|pausa|pon|haz|deja|queda))/, ''); return PARAR.test(x); };
 // Suena a corrección: se entrega ya. Ante la duda se entrega como «next» y Claude decide; el freno protege igual.
 export const corrige = (t) => /^(mejor|no |espera|cambia|cancela|corrige|corrijo|en vez|ya no|detente|deten|para de|deja de|a (esa|ese|esos|esas|\S+) no)/.test(llano(t) + ' ');
 
