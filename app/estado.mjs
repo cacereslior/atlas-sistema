@@ -31,7 +31,7 @@ export class Historial {
     else if (e.tipo === 'comprobacion') this.comp = { estado: e.estado, n: e.n, vueltas: (this.comp?.vueltas || 0) + (e.estado === 'mirando' ? 1 : 0) };
     else if (e.tipo === 'fin') { this.trabajo = null; this.retenido = false; if (this.pausa?.por === 'aprobar') this.pausa = null; for (const u of this.usos.values()) if (!u.fin) u.fin = true; }
     else if (e.tipo === 'sesion') { this.sesion = e.id; this.deSesion = e; }
-    else if (e.tipo === 'pausa') this.pausa = { por: e.por, hasta: e.hasta, desde: e.hora };
+    else if (e.tipo === 'pausa') this.pausa = { por: e.por, hasta: e.hasta, desde: e.hora, ...(e.de && { de: e.de, clave: e.clave, que: e.que }) };
     else if (e.tipo === 'sigue') this.pausa = null;
     else if (e.tipo === 'uso') { this.usos.set(e.id, { ...e }); if (e.cambia) this.tocado = e.n; }
     else if (e.tipo === 'uso_fin') { const u = this.usos.get(e.id); if (u) { u.fin = true; u.bien = e.bien; } const v = this.envios.get(e.id); if (v) v.estado = e.bien ? 'enviado' : e.duda ? 'duda' : 'fallo'; }

@@ -5,7 +5,7 @@ let mal = 0; export const ver = (t, ok, x = '') => { if (!ok) mal++; console.log
 export function preparar(nombre, puerto, mas = {}) {
   const base = fs.mkdtempSync(path.join(fs.mkdirSync(path.join(APP, '../ensayos'), { recursive: true }) || path.join(APP, '../ensayos'), `${nombre}-`)), raiz = path.join(base, 'raiz'), datos = path.join(base, 'datos'); fs.mkdirSync(path.join(raiz, 'Cerebro'), { recursive: true }); fs.mkdirSync(datos);
   fs.writeFileSync(path.join(raiz, 'CLAUDE.md'), 'Carpeta de ensayo con datos ficticios. Haz exactamente lo que pida Lior, con pocos pasos.\n');
-  const cfg = path.join(base, 'config.json'); fs.writeFileSync(cfg, JSON.stringify({ puerto, raiz, datos, modelo: 'sonnet', depurar: true, cuentasPrueba: ['gmail'], extra: ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'], ...mas }));
+  const cfg = path.join(base, 'config.json'); fs.writeFileSync(cfg, JSON.stringify({ puerto, raiz, datos, modelo: 'sonnet', depurar: true, cuentasPrueba: ['gmail'], reparto: { maximo: 1, libre: 8000 }, extra: ['--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'], ...mas }));
   const m = { base, raiz, datos, puerto, cfg, url: `http://localhost:${puerto}` };
   m.abrir = async () => { m.p = spawn('node', [path.join(APP, 'motor.mjs'), cfg], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r, no) => { m.p.stdout.once('data', r); m.p.once('exit', (c) => no(Error('motor salió ' + c))); }); };
   m.eventos = () => fs.readFileSync(path.join(datos, 'eventos.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));

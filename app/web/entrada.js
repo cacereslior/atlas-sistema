@@ -35,7 +35,7 @@ catch(e){let p={};try{p=await api('puerta')}catch{}if(!cerrado)return;if(p.bloqu
 // La app se prepara detrás. La animación dura 1,6 segundos y se corta con un toque o una tecla
 function abrir(){cerrado=false;const s=$('entrada');$('app').hidden=false;const de=location.hash.match(/^#chat=([\w-]+)$/);if(de){chatAhora=de[1];history.replaceState(null,'','/')}clave=chatAhora;ir('chat');conectar();if(!entro||s.hidden)return finEnt();$('app').inert=true;tFin=setTimeout(vaEnt,sinMover.matches?500:1000)}
 function vaEnt(){clearTimeout(tFin);$('entrada').classList.add('fin');$('app').classList.add('llega');tFin=setTimeout(finEnt,sinMover.matches?0:620)}
-function finEnt(){clearTimeout(tFin);entro=false;estEnt='';$('entrada').hidden=true;$('app').inert=false;$('app').classList.remove('llega');sueltaDibujo();if(!hayPagina())$('texto').focus()}
+function finEnt(){clearTimeout(tFin);entro=false;estEnt='';$('entrada').hidden=true;$('app').inert=false;$('app').classList.remove('llega');sueltaDibujo();const d=document.activeElement;if(!hayPagina()&&(!d||d===document.body||d.closest('#entrada')))$('texto').focus()}
 for(const n of['pointerdown','keydown'])addEventListener(n,(e)=>{if(entro&&!$('entrada').hidden&&estEnt==='si'){e.preventDefault();e.stopPropagation();finEnt()}},true);
 
 // ---------- lo que este aparato recuerda para saludarte ----------
