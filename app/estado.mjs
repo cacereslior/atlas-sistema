@@ -3,7 +3,7 @@ import fs from 'node:fs'; import path from 'node:path';
 export class Historial {
   constructor(dir) {
     fs.mkdirSync(dir, { recursive: true }); this.f = path.join(dir, 'eventos.jsonl'); this.ev = []; this.oyentes = new Set();
-    this.mensajes = new Map(); this.permisos = new Map(); this.trabajo = null; this.sesion = null; this.pausa = null; this.usos = new Map(); this.envios = new Map();
+    this.mensajes = new Map(); this.permisos = new Map(); this.trabajo = null; this.sesion = null; this.pausa = null; this.usos = new Map(); this.envios = new Map(); this.negadas = new Map();
     let b = ''; try { b = fs.readFileSync(this.f, 'utf8'); } catch {}
     const bien = b.slice(0, b.lastIndexOf('\n') + 1); if (bien.length !== b.length) fs.truncateSync(this.f, Buffer.byteLength(bien)); // línea a medias por un corte de luz
     for (const l of bien.split('\n').filter(Boolean)) { const e = JSON.parse(l); this.ev.push(e); this.#aplicar(e); }
@@ -36,13 +36,15 @@ export class Historial {
     else if (e.tipo === 'uso') { this.usos.set(e.id, { ...e }); if (e.cambia) this.tocado = e.n; }
     else if (e.tipo === 'uso_fin') { const u = this.usos.get(e.id); if (u) { u.fin = true; u.bien = e.bien; } const v = this.envios.get(e.id); if (v) v.estado = e.bien ? 'enviado' : e.duda ? 'duda' : 'fallo'; }
     else if (e.tipo === 'envio') this.envios.set(e.id, { a: e.a, asunto: e.asunto, trabajo: e.trabajo, estado: 'saliendo' });
-    else if (e.tipo === 'permiso') this.permisos.set(e.id, { id: e.id, huella: e.huella, siempre: e.siempre, ...(e.aparte && { aparte: true, tool: e.tool, input: e.input }) });
-    else if (e.tipo === 'permiso_fin') this.permisos.delete(e.id);
+    else if (e.tipo === 'permiso') this.permisos.set(e.id, { id: e.id, huella: e.huella, siempre: e.siempre, compra: e.compra, rasgos: e.rasgos, ...(e.aparte && { aparte: true, tool: e.tool, input: e.input }) });
+    else if (e.tipo === 'permiso_fin') { const p = this.permisos.get(e.id), q = e.tool ? e : p; if (e.resultado === 'no' && q?.tool) this.negadas.set(e.id, { tool: q.tool, input: q.input, n: e.n, rasgos: q.rasgos || p?.rasgos }); this.permisos.delete(e.id); }
   }
   // un trabajo es grande si cambia varias cosas o da muchos pasos; con menos no hace falta comprobarlo
   grande() { const l = [...this.usos.values()].filter((u) => u.trabajo === this.trabajo?.id && u.bien !== false); return l.filter((u) => u.cambia).length >= 4 || l.length >= 12; }
   porComprobar() { return !!this.trabajo && (!!this.cond || this.grande()) && !(['bien', 'falta', 'sin'].includes(this.comp?.estado) && this.comp.n > this.tocado); }
   num() { return Math.max(0, ...[...this.mensajes.values()].map((m) => m.num)) + 1; }
+  negados() { return [...this.negadas.values()]; } // lo que Lior no permitió en este chat
+  despuesDe(n) { return [...this.mensajes.values()].filter((m) => m.n > n && !m.automatico && !m.oculto && m.estado !== 'quitado').map((m) => m.texto); }
   sinLeer() { return [...this.mensajes.values()].filter((m) => ['recibido', 'entregado'].includes(m.estado) && !m.automatico); }
   // lo que todavía no se le entregó a Claude, en orden
   porEntregar() { return [...this.mensajes.values()].filter((m) => m.estado === 'recibido' && (!m.automatico || m.espera)); }

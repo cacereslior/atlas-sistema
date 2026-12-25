@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 export function abrirClaude({ cwd, sesion, reanudar, modelo, modo, ajustes, sistema, archivo, programa = ['claude'], permitir = [], negar = [], entorno = {}, extra = [], registro, alMensaje, alSalir }) {
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/i.test(k))), ...entorno };
+  const gh = [`${process.env.ProgramFiles}/GitHub CLI`, `${process.env.LOCALAPPDATA}/Programs/GitHub CLI`].find((d) => fs.existsSync(d + '/gh.exe')), pk = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'Path'; if (gh && !String(env[pk]).includes('GitHub CLI')) env[pk] = `${env[pk]};${gh.replace(/\//g, '\\')}`; // recién instalada, Windows aún no se la enseña a los programas abiertos
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
     '--permission-prompt-tool', 'stdio', '--permission-mode', modo, '--settings', JSON.stringify(ajustes), ...(archivo ? ['--append-system-prompt-file', archivo] : ['--append-system-prompt', sistema]), '--system-prompt-snapshot', 'off', // sin esto, al reanudar seguiría con las reglas del primer día
     ...(reanudar ? ['--resume', sesion] : ['--session-id', sesion]), ...(modelo ? ['--model', modelo] : []), ...extra,

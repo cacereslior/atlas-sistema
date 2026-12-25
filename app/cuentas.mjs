@@ -24,11 +24,21 @@ export function idsDe(respuesta) { const l = [], ve = (x, n = 0) => { if (n > 6 
 const lleno = (x) => (Array.isArray(x) ? x.length > 0 : x !== undefined && x !== null && x !== '' && x !== false);
 const invita = (x) => (Array.isArray(x) ? x.some(invita) : !!x && typeof x === 'object' && Object.entries(x).some(([k, y]) => (INVITA.test(k) && lleno(y)) || invita(y)));
 const SOLO_SELECT = (s) => /^(select|with|show|explain)\b/i.test(s) && !/;\s*\S|\b(insert|update|delete|drop|truncate|alter|create|grant|revoke|merge|call|do|into|analyze|set|copy)\b|\w\s*\(/i.test(s.replace(/'(?:[^']|'')*'/g, "''").replace(/\b(count|sum|min|max|avg|coalesce|lower|upper|now|date_trunc|in|as|and|or|where|from|over|exists)\s*\(/gi, ' '));
+const DINERO_YA = /buy|purchase|create_project|restore_project|create_branch/;
+// Lo que costará, exacto o estimado. null si es dinero y no se sabe cuánto: entonces no se hace
+export function costeDe(c, i = {}) {
+  const n = (v) => (Number.isFinite(+v) && v !== '' && v != null ? +v : null), pre = n(i.expectedPrice ?? i.expected_price ?? i.price); if (c.accion === 'buy_domain') return pre == null ? null : `${pre} USD, el precio exacto que se enviará`;
+  if (c.dinero) return null; const t = String(i.text ?? i.input ?? i.script ?? ''); if (c.id === 'eleven' && /speech/.test(c.accion) && t) return `unos ${t.length} créditos: uno por letra, estimado`;
+  return `no lo sé: ${CUENTAS.find((x) => x.id === c.id).nombre} no lo dice antes de hacerlo`;
+}
+const GRATIS_VOZ = /^agents_(create|update|add|attach|append|edit|publish|delete|duplicate|remove|connect)_|^agents_(create|update|delete|duplicate)$|^creative_(create|update|delete|add)_(brand_kit|app|flow)/;
 export function clase(tool, i = {}) {
   const p = partes(tool); if (!p?.cuenta) return null; const { id } = p.cuenta, a = p.accion, r = (tipo, mas) => ({ tipo, id, accion: a, ...mas });
-  if (id === 'eleven') return LEER.test(a) && !/semantic|rag|generate|run/.test(a.replace(/get_.*|list_.*/, '')) ? r('leer') : r('veto', { porque: 'En ElevenLabs casi todo gasta créditos. ATLAS solo mira.' });
+  if (id === 'eleven' && CLAVES.test(a)) return r('veto', { porque: 'Eso muestra o cambia claves y accesos. ATLAS no los toca.' });
+  const paga = (porque) => r('gasto', { porque, dinero: DINERO_YA.test(a) });
+  if (id === 'eleven') { if (LEER.test(a) && !/semantic|rag|generate|run/.test(a.replace(/get_.*|list_.*/, ''))) return r('leer'); if (!GRATIS_VOZ.test(a) || /call|simulat|generate|crawl|rag|run_|phone|batch|deploy|upgrade|whatsapp|resolve/.test(a)) return /call|phone|whatsapp|upgrade|invite/.test(a) ? r('veto', { porque: 'Eso llama a otras personas o cambia tu plan. ATLAS no lo hace.' }) : paga('Gasta créditos de ElevenLabs.'); }
   if (CLAVES.test(a)) return r('veto', { porque: 'Eso muestra o cambia claves y accesos. ATLAS no los toca.' });
-  if (GASTO[id]?.test(a) && !(id === 'vercel' && /^(get|list|check)_/.test(a) && !/sandbox|session|drive|generate/.test(a))) return r('veto', { porque: 'Eso gasta dinero o créditos, o puede hacerlo. ATLAS no lo hace.' });
+  if (GASTO[id]?.test(a) && !(id === 'vercel' && /^(get|list|check)_/.test(a) && !/sandbox|session|drive|generate/.test(a))) return id === 'vercel' && !/^buy_domain$/.test(a) ? r('veto', { porque: 'Eso puede cobrar en Vercel sin decir antes cuánto. ATLAS no lo hace.' }) : paga('Gasta dinero o créditos.');
   if (id === 'supabase' && a === 'execute_sql') return SOLO_SELECT(String(i.query ?? i.sql ?? '').trim()) ? r('leer') : r('borrar');
   if (id === 'supabase' && /apply_migration/.test(a)) return r('borrar');
   if (id === 'gmail' && a === 'send_message') return r('correo'); if (id === 'gmail' && /^(reply|forward)$/.test(a)) return r('veto', { porque: 'Escribe un correo nuevo con send_message y pon a quién va. Así Lior puede ver el destinatario.' });
@@ -38,6 +48,7 @@ export function clase(tool, i = {}) {
   if (AFUERA.test(a)) return r('afuera'); if (id !== 'gmail' && invita(i)) return r('afuera');
   if (/^(create|copy|upload|add|insert|append|generate_diagram|html_to|send_code|new|autofill|resize)(_|$)|^create$/.test(a)) return r(idDe(i, a) ? 'cambiar' : 'crear');
   if (/^(update|edit|move|rename|write|set|label|unlabel|apply|use_figma|batch|comment)/.test(a)) return r('cambiar');
+  if (id === 'eleven') return r(/^\w+_(create|duplicate)/.test(a) ? 'crear' : 'cambiar');
   return r('raro');
 }
 // el archivo, evento o proyecto que toca. Al crear, la carpeta de destino también cuenta
@@ -70,7 +81,7 @@ const nombra = (o, titulo) => { const p = llano(titulo).replace(/\.\w{1,5}$/, ''
 // null si está en la orden; si no, el porqué que leerá Lior. cosa: { titulo, mio } de lo que toca, si se sabe
 export function fueraDeCuentas(c, i, o, cosa) {
   const nom = CUENTAS.find((x) => x.id === c.id).nombre, id = idDe(i, c.accion), esa = () => (!id || cosa?.mio || o.crudo.includes(id) || (cosa?.titulo && nombra(o, cosa.titulo)) ? null : cosa?.titulo ? `Tu orden no nombra «${cosa.titulo}».` : 'No sé si es lo que nombraste en tu orden.');
-  if (c.tipo === 'borrar') return 'Borrar o cambiar datos en tus cuentas siempre te lo pregunto.'; if (c.tipo === 'raro') return 'No conozco bien esa acción, así que te la enseño antes.';
+  if (c.tipo === 'gasto') return 'Gasta créditos o dinero, y eso siempre te lo pregunto.'; if (c.tipo === 'borrar') return 'Borrar o cambiar datos en tus cuentas siempre te lo pregunto.'; if (c.tipo === 'raro') return 'No conozco bien esa acción, así que te la enseño antes.';
   if (c.tipo === 'crear' || c.tipo === 'cambiar') return !o.hacer.has(c.id) ? `Tu orden no pide cambiar nada en ${nom}.` : esa();
   if (c.tipo === 'afuera') {
     if (!o.compartir.has(c.id)) return `Tu orden no pide compartir ni escribir a otros en ${nom}.`; if (/anyone|public|domain|everyone|cualquiera/i.test(JSON.stringify(i))) return 'Lo abriría a cualquiera, no solo a una persona.';
@@ -100,10 +111,10 @@ export function deGithub(cmd) { // null si no toca GitHub; { mira } o { veto } o
   return { que: push ? 'subir tus cambios a GitHub' : `${s.match(/\bgh\s+(\w+\s+[\w-]+)/)?.[1] || 'algo'} en GitHub`, repo: s.match(/(?:--repo|-R)[\s=]+([\w.-]+\/[\w.-]+)/)?.[1] || s.match(/\bgh\s+repo\s+\w+\s+([\w./-]+)/)?.[1] || null, borra: /\b(delete|archive|merge|close|transfer|rename)\b|--force|\s-\w*f\b|--mirror/.test(s) };
 }
 export const pideGithub = (textos) => { let si = false; for (const t of textos) { const x = llano(t); if (/\b(?:no|ni|nunca|sin)\s+(?:(?:lo|la|los|las|me)\s+)*(?:sub|hag|publi|toq|cambi)\w*/.test(x)) si = false; else if (/github|\bpush\b|repositorio|\bissue|pull request/.test(x) && (HACER.test(x) || COMPARTIR.test(x) || /\b(?:abre|abrir|push|comenta)\b/.test(x))) si = true; } return si; };
-const QUE = { afuera: 'compartir o escribir a otras personas', publicar: 'publicar', borrar: 'borrar o cambiar datos', crear: 'crear algo', cambiar: 'cambiar algo', raro: 'hacer algo' };
+const QUE = { gasto: 'gastar créditos', afuera: 'compartir o escribir a otras personas', publicar: 'publicar', borrar: 'borrar o cambiar datos', crear: 'crear algo', cambiar: 'cambiar algo', raro: 'hacer algo' };
 const ETIQ = { summary: 'Título', title: 'Título', name: 'Nombre', filename: 'Nombre', email: 'Para', emailaddress: 'Para', attendees: 'Invitados', attendeeemails: 'Invitados', role: 'Permiso', start: 'Empieza', starttime: 'Empieza', end: 'Termina', endtime: 'Termina', location: 'Lugar', description: 'Texto', content: 'Texto', body: 'Texto', query: 'Orden', message: 'Mensaje', url: 'Dirección' };
 export function explicaCuenta(tool, i = {}, cosa) { // todo lo que saldrá, tal como va
-  const c = clase(tool, i); if (!c || c.tipo === 'correo') return null; const nom = CUENTAS.find((x) => x.id === c.id).nombre, campos = [['Cuenta', nom], ['Acción', c.accion.replace(/_/g, ' ')]]; if (cosa?.titulo) campos.push(['En', cosa.titulo]);
+  const c = clase(tool, i); if (!c || c.tipo === 'correo') return null; const nom = CUENTAS.find((x) => x.id === c.id).nombre, campos = [['Cuenta', nom], ['Acción', c.accion.replace(/_/g, ' ')]]; if (c.tipo === 'gasto') campos.push(['Coste', costeDe(c, i) || 'desconocido']); if (cosa?.titulo) campos.push(['En', cosa.titulo]);
   const l = [...new Set(correosEn(i))]; if (l.length) campos.push(['Le llega a', l.join(', ')]);
   let texto = ''; for (const [k, v] of Object.entries(i)) { if (!lleno(v)) continue; const s = typeof v === 'string' ? v : JSON.stringify(v, null, 1), e = ETIQ[k.toLowerCase()] || k; if (s.length > 160 || /\n/.test(s)) texto += `${texto ? '\n\n' : ''}${e}:\n${s}`; else campos.push([e, s]); }
   return { titulo: `ATLAS quiere ${QUE[c.tipo] || 'hacer algo'} en ${nom}`, campos, texto, archivos: [], boton: 'Permitir' };

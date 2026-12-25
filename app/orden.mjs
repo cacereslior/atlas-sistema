@@ -43,7 +43,7 @@ const tarjeta = (n) => [...n].reverse().reduce((t, d, i) => { let v = +d * (i % 
 export function delicadoEn(texto) {
   const x = llano(texto); if ((x.match(/(?<!\d)\d{10}(?!\d)/g) || []).some(cedula)) return 'un número que parece una cédula';
   if ((x.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) || []).some((n) => tarjeta(n.replace(/\D/g, '')))) return 'un número que parece una tarjeta';
-  return /\b(contrasena|password|clave|codigo de (?:acceso|verificacion)|pin)\b\s*(?:es|:|=)/.test(x) ? 'algo que parece una clave' : null;
+  return /\b(contrasena|password|clave|codigo de (?:acceso|verificacion)|pin)\b\s*(?:es\b|:|=)/.test(x) ? 'algo que parece una clave' : null;
 }
 const VACIAS = new Set('mi mis el la los las de del para final nuevo nueva copia version pdf doc docx txt png jpg xlsx zip con por una uno'.split(' '));
 const nombrado = (archivo, texto) => { const p = llano(path.basename(archivo).replace(/^[0-9a-f]{8}-/, '').replace(/\.\w+$/, '')).split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !VACIAS.has(w) && !/^\d+$/.test(w)), t = ' ' + texto.replace(/[^a-z0-9]+/g, ' ') + ' '; return p.some((w) => t.includes(` ${w} `) || (/^(cv|curriculum|curriculo|vida)$/.test(w) && / (cv|curriculum|curriculo|hoja de vida) /.test(t))); };
