@@ -15,3 +15,4 @@
 #entrada .lz{background:radial-gradient(90% 44% at 50% 56%,color-mix(in srgb,var(--viva) 10%,transparent),transparent 74%)}[data-i=estrella] .lz::after{left:50%;top:54.5%}[data-i=estrella] .lz::before{background:radial-gradient(90% 60% at 50% 54.5%,rgba(170,190,255,.42),rgba(150,175,255,.16) 42%,transparent)}}
 @media(max-height:520px){.aro,.aro .cara{width:56px;height:56px}.aro .cara{font-size:22px}.aro .logo svg{width:26px;height:26px}#ent-tit{font-size:26px;margin:16px 0 4px}#ent-sub{margin-bottom:12px;font-size:15px;line-height:21px}}@media(max-height:340px){.aro{display:none}#ent-tit{margin-top:0}}
 @media(min-width:641px) and (max-height:520px){#entrada .rel{display:none}}
+

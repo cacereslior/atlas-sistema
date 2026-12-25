@@ -1,5 +1,5 @@
 // Nadie sin aparato registrado y sesión abierta puede hablar como Lior ni aprobar. No abre Claude.
-import http from 'node:http'; import net from 'node:net'; import crypto from 'node:crypto'; import { preparar, Aparato, ver, cerrarPrueba, esp } from './cliente.mjs';
+import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import net from 'node:net'; import crypto from 'node:crypto'; import { preparar, Aparato, ver, cerrarPrueba, esp } from './cliente.mjs';
 const m = preparar('seg', 8851, { bloqueoMin: 0.05 }); await m.abrir(); const nadie = new Aparato(m), yo = new Aparato(m), id = () => crypto.randomUUID();
 const pedir = (ruta, cab, cuerpo = '{}', metodo = 'POST') => new Promise((r) => { const q = http.request({ host: '127.0.0.1', port: 8851, path: ruta, method: metodo, headers: cab }, (x) => { x.resume(); r(x.statusCode); }); q.on('error', () => r(0)); q.end(metodo === 'GET' ? undefined : cuerpo); });
 const O = m.url, H = 'localhost:8851';
@@ -25,5 +25,5 @@ ver('mostrar solo archivos hechos por ATLAS', (await yo.api('mostrar', { ruta: '
 ver('no quita el aparato en uso', /usando/.test((await yo.api('quitar', { aparato: (await fetch(`${O}/api/aparatos`, { method: 'POST', headers: { origin: O, cookie: yo.galleta }, body: '{}' }).then((r) => r.json()))[0].id })).error));
 await esp(3600); ver('se bloquea sin uso', (await yo.api('activo')).s === 401);
 await yo.entrar(); for (let i = 0; i < 5; i++) await nadie.entrar(); ver('cinco fallos cierran la entrada', /15 minutos/.test((await yo.entrar()).error));
-m.matar(); await esp(300); await m.abrir(); ver('al reabrir hay que volver a entrar', (await yo.api('activo')).s === 401);
+m.matar(); await esp(300); await m.abrir(); ver('una versión nueva no lo saca', (await yo.api('activo')).s === 200); ver('en el disco solo está la huella de la sesión', !fs.readFileSync(path.join(m.datos, 'sesiones.json'), 'utf8').includes(yo.galleta.split('=')[1])); ver('cerrada del todo y vuelta a abrir, pide entrar', (await yo.api('activo', { nueva: true })).s >= 400 && (await yo.api('activo')).s === 401);
 ver('ningún mensaje falso quedó escrito', !m.eventos().some((e) => e.tipo === 'mensaje')); m.matar(); cerrarPrueba();

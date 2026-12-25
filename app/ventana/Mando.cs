@@ -1,5 +1,5 @@
 // La mano de Lior en su PC cuando la mira desde el iPhone. Solo obedece al motor, por su tubería: no abre puertos ni guarda nada.
-// Entra: una orden por línea. Sale: listo, abierta, bloqueada, fisico (alguien movió el mouse aquí), parar (botón del aviso), alto 1|0 (ventana de administrador).
+// Entra: una orden por línea. Sale: listo, abierta, bloqueada, fisico (alguien movió el mouse aquí), parar (botón del aviso), alto 0|1|2 (1: ventana protegida; 2: Windows Hello o contraseña), bloqueada permiso (aviso de administrador).
 using System; using System.Collections.Generic; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Forms;
 class Mando : Form {
   static readonly IntPtr MARCA = new IntPtr(0x41544C53); // lo que mueve ATLAS lleva esta marca; lo demás es de quien está en la PC
@@ -32,7 +32,7 @@ class Mando : Form {
   static readonly Dictionary<string, ushort> TECLA = new Dictionary<string, ushort> { {"esc",0x1B},{"tab",9},{"ctrl",0x11},{"alt",0x12},{"win",0x5B},{"mayus",0x10},{"enter",13},{"borrar",8},{"supr",0x2E},{"izq",0x25},{"arriba",0x26},{"der",0x27},{"abajo",0x28},{"inicio",0x24},{"fin",0x23},{"repag",0x21},{"avpag",0x22},{"espacio",0x20},{"impr",0x2C},{"f5",0x74},{"f11",0x7A} };
   static readonly HashSet<ushort> EXT = new HashSet<ushort> { 0x5B,0x2E,0x25,0x26,0x27,0x28,0x24,0x23,0x21,0x22,0x2C };
   readonly HashSet<ushort> teclas = new HashSet<ushort>(); readonly HashSet<char> botones = new HashSet<char>(); readonly object cand = new object();
-  Label txt; Panel punto; bool controla, libre = true, primero = true, alto; double rx, ry; int suma, desde, vida = Environment.TickCount;
+  Label txt; Panel punto; bool controla, libre = true, primero = true; int alto, tw, ta; double rx, ry; int suma, desde, vida = Environment.TickCount;
   static void Di(string s) { try { Console.Out.WriteLine(s); Console.Out.Flush(); } catch { Environment.Exit(0); } }
   static void Manda(params IN[] l) { SendInput((uint)l.Length, l, Marshal.SizeOf(typeof(IN))); }
   static IN Raton(uint f, int x, int y, int d) { var i = new IN(); i.u.mi.dx = x; i.u.mi.dy = y; i.u.mi.data = d; i.u.mi.flags = f; i.u.mi.extra = MARCA; return i; }
@@ -65,13 +65,18 @@ class Mando : Form {
     }
   }
   static bool Libre() { IntPtr d = OpenInputDesktop(0, false, 1); if (d == IntPtr.Zero) return false; int n; var s = new StringBuilder(64); bool si = GetUserObjectInformation(d, 2, s, 128, out n) && s.ToString() == "Default"; CloseDesktop(d); return si; }
-  static bool Alto() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); if (pid == 0) return false; IntPtr p = OpenProcess(0x1000, false, pid), t; if (p == IntPtr.Zero) return true; try { if (!OpenProcessToken(p, 8, out t)) return true; int v, r; bool si = GetTokenInformation(t, 20, out v, 4, out r) && v != 0; CloseHandle(t); return si; } finally { CloseHandle(p); } }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int c, byte[] v, int n, out int r);
+  // Windows tira en silencio lo que otro programa escribe en una ventana de más nivel. Se mira el nivel de la que está al frente para poder avisar
+  static int Nivel(IntPtr p) { IntPtr t; if (!OpenProcessToken(p, 8, out t)) return int.MaxValue; try { var b = new byte[64]; int r; if (!GetTokenInformation(t, 25, b, 64, out r)) return int.MaxValue; int o = IntPtr.Size * 2; return BitConverter.ToInt32(b, o + 8 + 4 * (b[o + 1] - 1)); } finally { CloseHandle(t); } }
+  static readonly int MIO = Nivel(System.Diagnostics.Process.GetCurrentProcess().Handle);
+  static int Alto() { var h = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(h, out pid); if (pid == 0) return 0; var n = new StringBuilder(128); GetClassName(h, n, 128); if (n.ToString().StartsWith("Credential Dialog")) return 2; IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return 1; try { return Nivel(p) > MIO ? 1 : 0; } finally { CloseHandle(p); } }
   // dónde está la flecha y qué forma tiene: el grabador la dibuja mal en esta tarjeta de video, así que la dibuja el teléfono
   static readonly IntPtr RAYA = LoadCursor(IntPtr.Zero, 32513), MANO = LoadCursor(IntPtr.Zero, 32649); int px = -1, py = -1, pf = -1;
   void Sigue() { if (!libre) return; var i = new CI(); i.cb = Marshal.SizeOf(typeof(CI)); if (!GetCursorInfo(ref i)) return; int f = i.flags != 1 ? 0 : i.h == RAYA ? 2 : i.h == MANO ? 3 : 1; if (i.p.x == px && i.p.y == py && f == pf) return; px = i.p.x; py = i.p.y; pf = f; Di("pos " + px + " " + py + " " + f); }
   void Mira() {
-    bool l = Libre(); if (l != libre || primero) { libre = l; primero = false; if (!l) { teclas.Clear(); botones.Clear(); } Di(l ? "abierta" : "bloqueada"); }
-    if (l) { bool a = Alto(); if (a != alto) { alto = a; Di("alto " + (a ? 1 : 0)); } }
+    bool l = Libre(); if (l != libre || primero) { libre = l; primero = false; if (!l) { teclas.Clear(); botones.Clear(); } Di(l ? "abierta" : System.Diagnostics.Process.GetProcessesByName("consent").Length > 0 ? "bloqueada permiso" : "bloqueada"); }
+    if (l) { int a = Alto(); if (a != alto) { alto = a; Di("alto " + a); } int w = GetSystemMetrics(0), h = GetSystemMetrics(1); if (w != tw || h != ta) { tw = w; ta = h; Di("listo " + w + " " + h); Location = new Point((w - Width) / 2, Location.Y); } }
     if (Environment.TickCount - vida > 8000) { Suelta(); Environment.Exit(0); } // el motor late cada dos segundos: si calla, se suelta todo
     SetThreadExecutionState(3); // con alguien mirando, la pantalla no se apaga
   }
@@ -87,7 +92,7 @@ class Mando : Form {
     var r = new System.Windows.Forms.Timer { Interval = 700 }; r.Tick += delegate { Mira(); }; r.Start(); var s = new System.Windows.Forms.Timer { Interval = 30 }; s.Tick += delegate { Sigue(); }; s.Start();
   }
   protected override void OnShown(EventArgs e) {
-    base.OnShown(e); RegisterRawInputDevices(new[] { new RID { page = 1, usage = 2, flags = 0x100, h = Handle } }, 1, (uint)Marshal.SizeOf(typeof(RID))); Manda(Raton(1, 0, 0, 0)); Mira(); var z = Screen.PrimaryScreen.Bounds; Di("listo " + z.Width + " " + z.Height);
+    base.OnShown(e); RegisterRawInputDevices(new[] { new RID { page = 1, usage = 2, flags = 0x100, h = Handle } }, 1, (uint)Marshal.SizeOf(typeof(RID))); Manda(Raton(1, 0, 0, 0)); Mira();
     var t = new Thread(() => { string l; var s = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); while ((l = s.ReadLine()) != null) { var o = l; try { BeginInvoke((Action)(() => { try { Orden(o); } catch { } })); } catch { return; } } try { Invoke((Action)Suelta); } catch { } Environment.Exit(0); }); t.IsBackground = true; t.Start();
   }
   protected override void WndProc(ref Message m) {

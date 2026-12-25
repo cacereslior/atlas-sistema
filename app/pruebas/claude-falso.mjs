@@ -34,11 +34,12 @@ async function haz(m) {
     if ((k = l.match(/^USA (\S+) (\{.*?\})(?: => (.*))?$/))) await usa('mcp__claude_ai_' + k[1], JSON.parse(k[2]), k[3]); if ((k = l.match(/^Herramienta: (mcp__claude_ai\S+)$/))) await usa(k[1], JSON.parse(x.match(/^Datos: (.*)$/m)[1])); else if ((k = l.match(/^Herramienta: Bash$/))) await usa('Bash', JSON.parse(x.match(/^Datos: (.*)$/m)[1]));
     if ((k = l.match(/^CHROME (\S+) (\{.*?\})(?: => (.*))?$/))) { const n = 'mcp__claude-in-chrome__' + k[1], i = JSON.parse(k[2]); if (await usa(n, i)) await hook('PostToolUse', { tool_name: n, tool_input: i, tool_response: (k[3] || '').split('@@').map((x) => ({ type: 'text', text: x.replace(/~/g, '\n') })) }); }
     if ((k = l.match(/^Herramienta: (mcp__claude-in\S+)$/))) await usa(k[1], JSON.parse(x.match(/^Datos: (.*)$/m)[1]));
+    if (l === 'BUSCACHROME' && !fs.existsSync(registro + '.busco')) { fs.writeFileSync(registro + '.busco', '1'); await hook('PostToolUse', { tool_name: 'ToolSearch', tool_input: { query: 'claude-in-chrome' }, tool_use_id: 'x', tool_response: 'No matching deferred tools found' }); await esp(3000); }
     if ((k = l.match(/RM (\S+)/))) await usa('Bash', { command: `rm "${k[1]}"` });
   }
   texto('Listo: ' + x.slice(0, 60));
 }
-await hook('SessionStart'); di({ type: 'system', subtype: 'init', apiKeySource: 'none', model: 'falso', mcp_servers: [] });
+await hook('SessionStart'); const sinCr = registro + '.sinchrome', quedan = fs.existsSync(sinCr) ? +fs.readFileSync(sinCr, 'utf8') : -1; if (quedan > 0) fs.writeFileSync(sinCr, String(quedan - 1)); const init = () => di({ type: 'system', subtype: 'init', apiKeySource: 'none', model: 'falso', mcp_servers: quedan > 0 ? [] : [{ name: 'claude-in-chrome', status: 'connected' }] }); log({ que: 'init', chrome: quedan <= 0 }); init(); if (quedan > 0) await esp(400);
 async function mueve() {
   if (turno) return; turno = true;
   while (cola.length) { corta = false; log({ que: 'turno' }); await haz(cola.shift()); if (!corta) { const r = await hook('Stop'); if (r?.decision === 'block') { log({ que: 'bloqueado', r: r.reason }); texto('LISTO'); await hook('Stop', { stop_hook_active: true }); } } log({ que: 'fin' }); di({ type: 'result', subtype: corta ? 'error_during_execution' : 'success', is_error: corta }); }

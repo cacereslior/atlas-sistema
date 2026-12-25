@@ -140,3 +140,7 @@ body{position:relative}.carp{display:flex;flex:none;color:var(--k)}.carp svg{str
 .pq textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:10px 13px;border:1px solid var(--linea);border-radius:13px;background:transparent;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none}.pq textarea[hidden]{display:none}.preg .bs{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .preg.hecha ul{list-style:none;margin:8px 0 0;padding:0}.preg.hecha li{padding:8px 0;border-top:1px solid var(--linea);font-size:14px;line-height:20px;overflow-wrap:anywhere}.preg.hecha p{margin:0;color:var(--gris)}
 @media(hover:hover){.pq label:hover{border-color:var(--gris)}}@media(max-width:640px){.preg .bs .b{flex:1 1 100%;min-height:46px}}
+
+.hilo.duda .base{stroke:var(--ojo)}.nodo.duda{border-color:var(--ojo)!important}.nodo.duda small{color:var(--ojo)}
+
+.llama{animation:llama 1.2s ease-out 2}@keyframes llama{0%,100%{box-shadow:0 0 0 0 transparent}35%{box-shadow:0 0 0 3px var(--azul,#6ea8fe)}}@media(prefers-reduced-motion:reduce){.llama{animation:none;outline:2px solid var(--azul,#6ea8fe)}}
