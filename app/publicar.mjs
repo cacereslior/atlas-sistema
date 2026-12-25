@@ -1,7 +1,7 @@
 // Única forma de cambiar la página que usa Lior: se edita web-borrador\\, se prueba entera y solo entonces pasa a web\\.
 // Uso: node publicar.mjs           Si algo falla, web\\ no se toca. Deshacer: git checkout <commit> -- web
 import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-const A = path.dirname(fileURLToPath(import.meta.url)), B = path.join(A, 'web-borrador'), W = path.join(A, 'web'), env = { ...process.env, ATLAS_BORRADOR: '1' }, PRUEBAS = ['escalas', 'teclado', 'dictado', 'pantalla', 'mapa', 'cuadros', 'conex', 'fuera', 'seguridad', 'version', 'chats', 'proyectos'];
+const A = path.dirname(fileURLToPath(import.meta.url)), B = path.join(A, 'web-borrador'), W = path.join(A, 'web'), env = { ...process.env, ATLAS_BORRADOR: '1' }, PRUEBAS = ['escalas', 'teclado', 'dictado', 'pantalla', 'mapa', 'cuadros', 'conex', 'fuera', 'seguridad', 'version', 'chats', 'proyectos', 'barra', 'entrada'];
 if (!fs.existsSync(B)) { fs.cpSync(W, B, { recursive: true }); console.log('Creé web-borrador. Haz ahí los cambios y vuelve a correr esto.'); process.exit(); }
 const corre = (f) => spawnSync('node', [path.join(A, f)], { env, encoding: 'utf8', timeout: 600000 }); console.log(corre('version.mjs').stdout.trim());
 for (const p of PRUEBAS) { const r = corre('pruebas/' + p + '.mjs'); console.log(r.status === 0 ? 'BIEN' : 'MAL ', p); if (r.status !== 0) { console.log(String(r.stdout).split('\n').filter((l) => !/^BIEN|Failed to load/.test(l)).slice(0, 40).join('\n'), r.stderr); console.log('NO SE PUBLICÓ. La página de Lior sigue igual.'); process.exit(1); } }
