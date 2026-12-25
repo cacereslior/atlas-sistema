@@ -38,7 +38,7 @@ export class Cerebro {
     let ti = (m?.[1].match(/^(?:titulo|title):\s*["']?(.+?)["']?\s*$/m)?.[1] || cuerpo.match(/^#\s+(.+)$/m)?.[1] || path.basename(rel, path.extname(rel))).replace(/[*_`]|\[\[|\]\]/g, '').trim().slice(0, 120);
     if (delicadoEn(ti) || LLAVE.test(ti) || larga(ti)) ti = 'Nota con un dato delicado';
     const alias = [], a = m?.[1].match(/^aliases?:\s*(\[.*\]|.+)?\s*((?:\n\s*-\s*.+)*)/m); if (a) for (const x of `${a[1] || ''},${a[2] || ''}`.replace(/[[\]]/g, '').split(/,|\n\s*-/)) if (x.trim()) alias.push(llano(x.replace(/["']/g, '')));
-    const van = []; for (const x of crudo.replace(/```[\s\S]*?```/g, '').matchAll(/\[\[([^\]|#^\n]+)[^\]\n]*\]\]|\]\((?!\w+:)([^)#\s]+\.md)[^)]*\)/gi)) { let y = x[1] || x[2]; try { if (x[2]) y = decodeURIComponent(y); } catch {} van.push(barra(y).trim()); }
+    const van = []; for (const x of crudo.replace(/```[\s\S]*?```/g, '').matchAll(/\[\[([^\]|#^\n]+)[^\]\n]*\]\]|\]\((?!\w+:)([^)#\s]+\.md)[^)]*\)/gi)) { let y = x[1] || x[2]; try { if (x[2]) y = decodeURIComponent(y); } catch {} van.push(barra(y.replace(/\\$/, '')).trim()); }
     return { rel, mt: st.mtimeMs, tam: st.size, h: crypto.createHash('sha1').update(crudo).digest('hex'), ti, alias, van };
   }
   mirar() {
@@ -64,7 +64,8 @@ export class Cerebro {
     const sen = pasa.map((p) => ({ v: p.v, id: p.id, ti: nuevas.get(p.id)?.ti || p.ti || path.basename(p.rel, '.md'), mia: !this.esMio(p.rel) })); for (const s of sen) this.anota(s); this.manda({ dif, sen });
   }
   enlaza() { const por = new Map(), pon = (k, id) => { if (k && !por.has(k)) por.set(k, id); }, e = new Set(); // como Obsidian: por ruta, por nombre y por alias; el título queda de último
-    const l = [...this.n.values()]; for (const x of l) pon(llano(x.rel.replace(/\.md$/i, '')), x.id); for (const x of l) pon(llano(path.basename(x.rel).replace(/\.md$/i, '')), x.id); for (const x of l) for (const a of x.alias) pon(a, x.id); for (const x of l) pon(llano(x.ti), x.id);
+    const l = [...this.n.values()]; for (const x of l) pon(llano(x.rel.replace(/\.md$/i, '')), x.id); for (const x of l) pon(llano(path.basename(x.rel).replace(/\.md$/i, '')), x.id); for (const x of l) { const p = llano(x.rel.replace(/\.md$/i, '')).split('/'); for (let i = 1; i < p.length - 1; i++) pon(p.slice(i).join('/'), x.id); } // «carpeta/nota» también vale, aunque no empiece en la raíz
+    for (const x of l) for (const a of x.alias) pon(a, x.id); for (const x of l) pon(llano(x.ti), x.id);
     for (const x of l) for (const v of x.van) { const k = llano(v.replace(/\.md$/i, '').replace(/^(\.\.?\/)+/, '')), id = por.get(llano(path.posix.join(path.posix.dirname(x.rel), v.replace(/\.md$/i, '')))) || por.get(k) || por.get(k.split('/').pop()); if (id && id !== x.id) e.add(x.id < id ? `${x.id}|${id}` : `${id}|${x.id}`); } return e; }
   publica(x) { return { id: x.id, ti: x.ti, z: x.z, s: x.s, f: Math.round(x.mt), c: x.rel.includes('/') ? x.rel.split('/')[0].replace(/^\d+[\s_-]*/, '') : '' }; }
   // ---- quién fue: lo que escribe ATLAS se anuncia antes de escribir; lo demás es de Lior

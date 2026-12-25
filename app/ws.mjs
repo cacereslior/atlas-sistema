@@ -11,5 +11,5 @@ export function aceptarWS(req,s,{alTexto=()=>{},alCerrar=()=>{},max=1<<20}={}){
     if(!m||n>max)return fin();if(buf.length<o+4+n)return;const k=buf.subarray(o,o+4),c=Buffer.from(buf.subarray(o+4,o+4+n));for(let i=0;i<n;i++)c[i]^=k[i&3];buf=buf.subarray(o+4+n);vivo=true;
     if(op===8){marco(8,Buffer.alloc(0));return fin(true)}if(op===9){marco(10,c);continue}if(op===10)continue;
     partes.push(c);if(partes.reduce((a,x)=>a+x.length,0)>max)return fin();if(ult){const t=Buffer.concat(partes).toString();partes=[];alTexto(t)}}});
-  s.on('close',()=>fin());s.on('error',()=>fin());return{enviar:o=>marco(1,Buffer.from(JSON.stringify(o))),cerrar:()=>fin(true)};
+  s.on('close',()=>fin());s.on('error',()=>fin());return{enviar:o=>marco(1,Buffer.from(JSON.stringify(o))),binario:d=>marco(2,d),cerrar:()=>fin(true)};
 }
