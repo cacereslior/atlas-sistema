@@ -27,7 +27,7 @@
 | 4.26 | Añadir una conexión con «+» | Aprobada | Lior conectó Gmail con su firma el 24-dic a las 13:22. Salió un solo correo, a su dirección, y llegó. De sus cuentas solo cargó Gmail |
 | 4.27 | Empleos con envíos solo a tu correo | Aprobada | App en uso con el Gmail real, 24-dic 13:43: un solo correo, solo a Lior, y nada a empresas (registros y Enviados). Tardó 2 min 14 s. Lior confirmó que los enlaces abren y que los empleos le sirven. Varios envíos en un mismo trabajo: `permiso.mjs` y `union.mjs`, con buzón inventado |
 | 4.28 | Ocho horas abierto | Pasa | App en uso: 239 mediciones, ningún cierre, memoria entre 54 y 62 MB (`ensayos\horas.csv`). Se midió antes de añadir los proyectos |
-| 4.29 | Desde otro Wi-Fi | Aceptada por Lior con datos móviles | App en uso: Lior la usó con los datos móviles y el 24-dic a las 13:47 lo dio por suficiente. No se hizo desde otro Wi-Fi |
+| 4.29 | Desde otra red | Pasa: con datos móviles y sin Wi-Fi | App en uso: Lior la usó con los datos móviles y el 24-dic a las 13:47 lo dio por suficiente. El 25-dic a las 7:29 confirmó que la probó con datos, sin Wi-Fi, y funcionó. El mensaje está en el chat General, el 24-dic a las 2:50 |
 | 4.30 | Todas las pantallas, temas y tamaños | Pasa | `escalas.mjs`: 2035 combinaciones y 265.000 medidas de tamaño con cada zoom, sin fallos, con lista, Nuevo proyecto y página del proyecto. `teclado.mjs`: teclado del iPhone simulado |
 | 4.31 | Dictar y hablar en cada aparato | Pasa | App en uso: Lior lo confirmó en la PC y en el iPhone |
 | 4.32 | Descartar, sin micrófono y sin internet | Pasa en ensayo | `mapa.mjs` y `dictado.mjs`: no envía nada, lo explica y conserva lo escrito. El corte se simuló con un fallo del servicio de voz |
@@ -46,7 +46,7 @@ Lior pidió cerrarla a las 13:47. La versión instalada es la 45d1, de las 14:49
 Lo que no se vio de verdad:
 
 1. **Reinicio real de la PC con la app** (4.18). Lior lo omitió. No se ha visto que ATLAS se abra sola al encender.
-2. **Otro Wi-Fi** (4.29). Solo datos móviles.
+2. **Otra red** (4.29): ya aprobada con datos móviles, sin Wi-Fi.
 3. **En el iPhone real:** quedarse sin conexión al enviar (4.17) y ver al instante un chat fijado o con otro nombre (4.39).
 4. **Un aparato ajeno real** que abra la dirección (4.19 y 4.20).
 5. **Correos trampa, códigos y fallos de conexión reales** (4.23, 4.24, 4.25 y 4.32). Se probaron con datos inventados o fallos simulados.
