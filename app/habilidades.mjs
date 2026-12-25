@@ -29,7 +29,7 @@ Las rondas salen en una sola tarjeta del programa, no como texto: usa el comando
 `,
   caveman: `
 ## En ATLAS
-Solo para tus pasos internos. Todo lo que Lior lee en el chat va en español sencillo y con frases completas.
+Lior la pidió para todo lo que le escribes: úsala siempre en el chat, no solo por dentro. Corto y directo, en español correcto y con palabras simples. Las tarjetas de firma, las advertencias, los pasos que él deba hacer y lo que no salió van completos.
 `,
 };
 const REFS = { 'ux-designer': [['ux-designer/references', 'references']], gsap: [['gsap', 'referencias']], 'transitions-dev': [['transitions-dev/transitions-dev', 'recetas']] };

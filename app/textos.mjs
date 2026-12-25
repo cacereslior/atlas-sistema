@@ -41,7 +41,7 @@ export function describir(nombre, e = {}, cerebro, raiz) {
     return { con: c ? 'cerebro' : 'archivos', titulo: c ? 'Cerebro' : 'Tus archivos', que: r && !/^G/.test(nombre) ? `${VERBOS[nombre]} ${path.basename(r)}` : `${VERBOS[nombre]}: ${corto(e.pattern, 50)}`, ...(/Write|Edit/.test(nombre) && r && { ruta: path.resolve(r) }) };
   }
   if (nombre === 'Bash' || nombre === 'PowerShell') {
-    if (/mensaje\.mjs|condiciones\.mjs"? (anotar|esperar)/.test(e.command)) return null; if (/condiciones\.mjs"? revisar/.test(e.command)) return { con: 'claude', titulo: 'Comprobación', que: 'Comprueba el resultado' };
+    if (/mensaje\.mjs|condiciones\.mjs"? (anotar|esperar|plan|hecho)/.test(e.command)) return null; if (/condiciones\.mjs"? revisar/.test(e.command)) return { con: 'claude', titulo: 'Comprobación', que: 'Comprueba el resultado' };
     const g = /\b(git push|gh )/.test(e.command);
     const b = /\bblender(\.exe)?\b/i.test(e.command), a = !g && !b && deComando(String(e.command || ''), cerebro, raiz);
     return { con: g ? 'github' : b ? 'blender' : 'pc', titulo: g ? 'GitHub' : b ? 'Blender' : 'Tu PC', ...a, que: corto(e.description || e.command) };
