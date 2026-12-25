@@ -14,11 +14,12 @@ class Entrada{
   this.estado='reposo';this.t0=this.reloj();this.ini=this.t0;this.raton=[0,0];this.gx=0;this.gy=0;this.vivo=true;this.ap=o.quieto?.5:0;
   this.mover=e=>{const q=caja.getBoundingClientRect();this.raton=[(e.clientX-q.x)/q.width-.5,(e.clientY-q.y)/q.height-.5];this.ini=this.reloj();this.dormido=false};caja.parentNode.addEventListener('pointermove',this.mover);
   this.ro=new ResizeObserver(()=>this.cuadro());this.ro.observe(this.c);
-  if(!o.filmar){let u=0;const bucle=t=>{if(!this.vivo)return;requestAnimationFrame(bucle);if(document.hidden||t-u<32||this.dormido)return;u=t;this.cuadro()};requestAnimationFrame(bucle)}}
+  if(!o.filmar){let u=0;const bucle=t=>{if(!this.vivo)return;requestAnimationFrame(bucle);if(document.hidden||this.estado!=='si'&&t-u<32||this.dormido)return;u=t;this.cuadro()};requestAnimationFrame(bucle)}}
  tono(t,color){this.o.tema=t;this.color=color;this.m.tema({fondo:UT.hex(F[t]),tejido:UT.hex(TE[t]),viva:UT.hex(VI[t]),zonas:color?CO[t].map(UT.hex):Array(6).fill(UT.hex(SU[t])),claro:t==='blanco'})}
- pasa(e){this.estado=e;this.t0=this.reloj();this.ini=this.t0;this.dormido=false;this.z0=this.m.cam.zoom;if(e==='si')this.tono(this.o.tema,true);else if(this.color)this.tono(this.o.tema,false);this.cuadro()}
+ vuela(){this.tv=this.reloj();this.zf=this.o.zona?.();this.dormido=false}
+ pasa(e){this.tv=0;this.zf=null;this.estado=e;this.t0=this.reloj();this.ini=this.t0;this.dormido=false;this.z0=this.m.cam.zoom;if(e==='si')this.tono(this.o.tema,true);else if(this.color)this.tono(this.o.tema,false);this.cuadro()}
  cuadro(){const m=this.m,o=this.o,ah=this.reloj(),t=(ah-this.t0)/1000,s=(ah-this.ini)/1000,W=this.c.clientWidth,H=this.c.clientHeight,q=o.quieto;if(!W)return;
-  m.margen=o.tel?{i:W*.02,d:W*.02,a:o.zona?.()[0]??H*.3,b:o.zona?.()[1]??H*.15}:{i:W*.36,d:-W*.03,a:H*.02,b:H*.02};
+  m.margen=o.tel?{i:W*.02,d:W*.02,a:(this.zf||o.zona?.())?.[0]??H*.3,b:(this.zf||o.zona?.())?.[1]??H*.15}:{i:W*.36,d:-W*.03,a:H*.02,b:H*.02};
   const k=x=>UT.clamp(x,0,1),sv=x=>(x=k(x),x*x*(3-2*x));
   // giro lento; si nadie toca nada durante 45 s se detiene del todo
   const freno=1-sv((s-40)/5);if(!q){this.fase=(this.fase||0)+.033*freno;this.gx+=(this.raton[0]*.34-this.gx)*.06;this.gy+=(this.raton[1]*.16-this.gy)*.06}
@@ -27,9 +28,9 @@ class Entrada{
   const luz=n=>{if(this.estado==='espera'){if(q)return .3;const f=(t*.62)%1.35;return Math.exp(-Math.pow((n.d-f+.1)/.13,2))*.95}
    if(this.estado==='si'){const f=sv((t*1.5-n.d*.75)/.35);return q?.3:f*(1-.5*sv((t-.7)/.5))}return (n.luz||0)*.86};
   m.N.forEach(n=>{n.luz=luz(n);n.crece=1});m.E.forEach(e=>{e.luz=(e.a.luz+e.b.luz)*.42});
-  if(this.estado==='si'&&!q){const z=sv((t-.75)/.75);m.cam.zoom=1+z*z*3.2;const g=m.margen;for(const x in g)g[x]*=1-z;}
+  if(this.estado==='si'&&!q){const z=this.tv?sv((ah-this.tv)/900):0;m.cam.zoom=1+z*z*3.2;const g=m.margen;for(const x in g)g[x]*=1-z;}
   m.pinta();if(freno===0&&this.estado==='reposo'&&!o.filmar)this.dormido=true}
- quita(){this.vivo=false;this.caja.parentNode?.removeEventListener('pointermove',this.mover);this.ro.disconnect();this.m.gl.getExtension('WEBGL_lose_context')?.loseContext();this.c.remove()}
+ quita(){this.vivo=false;this.caja.parentNode?.removeEventListener('pointermove',this.mover);this.ro.disconnect();this.c.remove();const g=this.m.gl;setTimeout(()=>g.getExtension('WEBGL_lose_context')?.loseContext(),900)}
 }
 window.Entrada=Entrada;
 }

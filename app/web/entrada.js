@@ -32,10 +32,11 @@ try{let cred;if(reg){const f=await firmar('entrar');await api('entrar',f);cred=f
 await api('registrar',{id:r.id,credId:c.id,clientData:b64(c.response.clientDataJSON),authData:b64(c.response.getAuthenticatorData()),clave:b64(c.response.getPublicKey()),nombre:TEL?'iPhone':'PC con Windows'});cred=c.id}
 conocer({cred});entro=true;ponEnt('si',entMio?`Hola, ${entMio.nombre}`:'Hola','Eres tú. Abriendo ATLAS.',{dice:'Listo'});abrir()}
 catch(e){let p={};try{p=await api('puerta')}catch{}if(!cerrado)return;if(p.bloqueo)return entrada();const cancel=/se canceló/.test(e.message);ponEnt('no',reg?'No pude confirmar que eres tú':'No pude registrar este aparato',cancel?(TEL?'Prueba otra vez. También puedes usar el código de tu iPhone.':'Prueba otra vez. En la misma ventana también puedes usar tu PIN.'):e.message,{boton:'Probar otra vez',f:()=>pasar(reg)})}}
-// La app se prepara detrás. La animación dura 1,6 segundos y se corta con un toque o una tecla
-function abrir(){cerrado=false;const s=$('entrada');$('app').hidden=false;const de=location.hash.match(/^#chat=([\w-]+)$/);if(de){chatAhora=de[1];history.replaceState(null,'','/')}clave=chatAhora;ir('chat');conectar();if(!entro||s.hidden)return finEnt();$('app').inert=true;tFin=setTimeout(vaEnt,sinMover.matches?500:1000)}
-function vaEnt(){clearTimeout(tFin);$('entrada').classList.add('fin');$('app').classList.add('llega');tFin=setTimeout(finEnt,sinMover.matches?0:620)}
-function finEnt(){clearTimeout(tFin);entro=false;estEnt='';$('entrada').hidden=true;$('app').inert=false;$('app').classList.remove('llega');sueltaDibujo();const d=document.activeElement;if(!hayPagina()&&(!d||d===document.body||d.closest('#entrada')))$('texto').focus()}
+// Primero se arma la app detrás, con el saludo quieto, y solo entonces despega la Estrella: así nada compite con el vuelo. Se corta con un toque o una tecla
+function abrir(){cerrado=false;const s=$('entrada');$('app').hidden=false;const de=location.hash.match(/^#chat=([\w-]+)$/);if(de){chatAhora=de[1];history.replaceState(null,'','/')}clave=chatAhora;ir('chat');conectar();if(!entro||s.hidden)return finEnt();$('app').inert=true;const t0=performance.now(),lista=()=>{if(!entro)return;const t=performance.now()-t0;if(t<350||!enLinea&&t<1200||sucios?.size)return tFin=setTimeout(lista,40);tFin=setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(despega)),60)};tFin=setTimeout(lista,350)}
+function despega(){if(!entro)return;if(sinMover.matches)return vaEnt();$('entrada').classList.add('vuela');dibEnt?.vuela();tFin=setTimeout(vaEnt,dibEnt?720:120)}
+function vaEnt(){clearTimeout(tFin);$('entrada').classList.add('fin');tFin=setTimeout(finEnt,sinMover.matches?0:380)}
+function finEnt(){clearTimeout(tFin);entro=false;estEnt='';$('entrada').hidden=true;$('app').inert=false;sueltaDibujo();const d=document.activeElement;if(!hayPagina()&&(!d||d===document.body||d.closest('#entrada')))$('texto').focus()}
 for(const n of['pointerdown','keydown'])addEventListener(n,(e)=>{if(entro&&!$('entrada').hidden&&estEnt==='si'){e.preventDefault();e.stopPropagation();finEnt()}},true);
 
 // ---------- lo que este aparato recuerda para saludarte ----------
