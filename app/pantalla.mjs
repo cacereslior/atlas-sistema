@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 export const NIVELES = [{ w: 1920, fps: 60, k: 14000 }, { w: 1920, fps: 60, k: 7000 }, { w: 1280, fps: 60, k: 4000 }, { w: 1280, fps: 30, k: 2000 }, { w: 960, fps: 30, k: 1100 }, { w: 640, fps: 15, k: 450 }];
-const CALIDAD = { auto: [1, 5, 0], nitida: [0, 2, 0], ahorro: [4, 5, 4] }; // por cuál empieza, hasta dónde baja si la conexión es lenta y hasta dónde sube si va bien
+const CALIDAD = { auto: [2, 5, 0], nitida: [0, 2, 0], ahorro: [4, 5, 4] }; // por cuál empieza, hasta dónde baja si la conexión es lenta y hasta dónde sube si va bien
 const TECLAS = new Set(['esc', 'tab', 'ctrl', 'alt', 'win', 'mayus', 'enter', 'borrar', 'supr', 'izq', 'arriba', 'der', 'abajo', 'inicio', 'fin', 'repag', 'avpag', 'espacio', 'impr', 'f5', 'f11']);
 const num = (x, t) => { x = Number(x); if (!Number.isFinite(x)) throw Error('orden'); return Math.max(-t, Math.min(t, x)); };
 export function orden(o) { // lo que llega del teléfono, a una línea para el mando. Lo que no se reconoce no pasa
@@ -27,7 +27,7 @@ export function lectorFLV(alCuadro) {
 export function argumentos({ w, fps, k }, gpu, prueba) {
   // con la tarjeta gráfica la imagen no pasa por el procesador: es lo que permite 60 cuadros por segundo sin frenar la PC
   const toma = `ddagrab=framerate=${fps}:output_idx=0:draw_mouse=0`, f = prueba ? `testsrc2=size=1920x1080:rate=${fps},realtime,scale=${w}:-2,format=yuv420p` : gpu ? toma + (w < 1920 ? `,hwdownload,format=bgra,format=bgr0,hwupload_cuda,scale_cuda=${w}:-2:format=yuv420p` : '') : `${toma},hwdownload,format=bgra,scale=${w}:-2,format=yuv420p`;
-  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex', f, '-fps_mode', 'passthrough', ...(gpu ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'ull', '-rc', 'vbr', '-cq', '20', '-spatial-aq', '1', '-zerolatency', '1', '-delay', '0'] : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '4']), '-profile:v', 'high', '-b:v', gpu ? '0' : k * 0.7 + 'k', '-maxrate', k + 'k', '-bufsize', k * 0.7 + 'k', '-bf', '0', '-g', String(fps * 2), '-an', '-flvflags', 'no_duration_filesize', '-flush_packets', '1', '-f', 'flv', 'pipe:1'];
+  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex', f, '-fps_mode', 'passthrough', ...(gpu ? ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'ull', '-rc', 'vbr', '-cq', '20', '-spatial-aq', '1', '-zerolatency', '1', '-delay', '0'] : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '4']), '-profile:v', 'high', '-b:v', gpu ? '0' : k * 0.7 + 'k', '-maxrate', k + 'k', '-bufsize', k * 0.7 + 'k', '-bf', '0', '-g', String(fps), '-an', '-flvflags', 'no_duration_filesize', '-flush_packets', '1', '-f', 'flv', 'pipe:1'];
 }
 const medio = (l, i) => l.map((x) => x[i]).sort((a, b) => a - b)[l.length >> 1];
 export class Pantalla {
@@ -62,7 +62,7 @@ export class Pantalla {
   }
   cuadro(v, tipo, d) {
     const ahora = Date.now() - v.desde; if (tipo) { const falta = v.enviado - v.acuse; // lo que el teléfono todavía no confirmó, en milisegundos
-      if (!v.salta && falta > 900 && v.enviado) { v.salta = true; v.saltos = [...v.saltos.filter((t) => ahora - t < 20000), ahora]; if (v.saltos.length > 2 && v.nivel < CALIDAD[v.calidad][1]) { v.nivel++; v.fallo = true; v.saltos = []; v.baja = ahora; return this.graba(v); } }
+      if (!v.salta && falta > 900 && v.enviado) { v.salta = true; v.saltos = [...v.saltos.filter((t) => ahora - t < 20000), ahora]; const pronto = ahora < 20000 && v.acuse > 1500; if (v.saltos.length > (pronto ? 0 : 1) && v.nivel < CALIDAD[v.calidad][1]) { v.nivel = Math.min(v.nivel + (pronto ? 2 : 1), CALIDAD[v.calidad][1]); v.fallo = true; v.saltos = []; v.baja = ahora; return this.graba(v); } }
       if (v.salta) { if (tipo !== 1 || (falta > 900 && v.enviado)) return; v.salta = false; }
       if (tipo === 1 && v.nivel > CALIDAD[v.calidad][2] && falta < 250 && ahora - (v.baja || 0) > (v.nivel > CALIDAD[v.calidad][0] || v.fallo ? 45000 : 12000)) { v.nivel--; v.baja = ahora; return this.graba(v); } v.enviado = ahora; }
     const c = Buffer.allocUnsafe(5); c[0] = tipo; c.writeUInt32BE(ahora, 1); v.w.binario(Buffer.concat([c, d]));
@@ -71,7 +71,7 @@ export class Pantalla {
     const v = this.v; if (!v || v.w !== w) return; if (Number.isFinite(x.ac)) { v.acuse = Math.max(v.acuse, Math.min(x.ac, v.enviado)); v.latido = Date.now(); }
     if (x.eco !== undefined) { v.latido = Date.now(); w.enviar({ eco: x.eco }); } if (x.control !== undefined) { this.toma(v, x.control === true); s.uso = Date.now(); }
     if (CALIDAD[x.calidad] && x.calidad !== v.calidad) { v.calidad = x.calidad; v.nivel = CALIDAD[x.calidad][0]; v.saltos = []; this.graba(v); }
-    if (Number.isFinite(x.fps) && v.med.length < 5000) v.med.push([x.fps, Number(x.ms) || 0, NIVELES[v.nivel].w]); // lo que de verdad se ve en el teléfono
+    if (Number.isFinite(x.fps) && v.med.length < 5000) { v.med.push([x.fps, Number(x.ms) || 0, NIVELES[v.nivel].w]); v.lento = x.fps < NIVELES[v.nivel].fps / 4 ? (v.lento || 0) + 1 : 0; const a = Date.now() - v.desde; if (v.lento > 1 && a > 5000 && a - (v.baja || 0) > 4000 && v.nivel < CALIDAD[v.calidad][1]) { v.lento = 0; v.nivel = Math.min(v.nivel + 2, CALIDAD[v.calidad][1]); v.fallo = true; v.baja = a; this.graba(v); } } // lo que de verdad se ve en el teléfono
     if (Array.isArray(x.o) && v.control && v.libre) { s.uso = Date.now(); for (const o of x.o.slice(0, 200)) { let l; try { l = orden(o); } catch { continue; } this.manda(v, l); } }
   }
   cerrar(por, v = this.v) {

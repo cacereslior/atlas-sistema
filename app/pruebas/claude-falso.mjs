@@ -10,7 +10,7 @@ const texto = (x) => di({ type: 'assistant', message: { content: [{ type: 'text'
 const lee = (m) => { fs.appendFileSync(t, JSON.stringify({ uuid: m.uuid }) + '\n'); di({ ...m, isReplay: true }); vistos.push(m.message.content); log({ que: 'lee', texto: m.message.content, humano: !!m.origin }); };
 async function usa(nombre, input, resp) {
   const id = 'u' + crypto.randomUUID(); di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: nombre, input }] } });
-  const r = (await hook('PreToolUse', { tool_name: nombre, tool_input: input, tool_use_id: id }))?.hookSpecificOutput, no = r?.permissionDecision === 'deny'; log({ que: 'usa', nombre, input, no, porque: r?.permissionDecisionReason });
+  const r = (await hook('PreToolUse', { tool_name: nombre, tool_input: input, tool_use_id: id }))?.hookSpecificOutput, no = r?.permissionDecision === 'deny'; log({ que: 'usa', nombre, input, no, porque: r?.permissionDecisionReason, ...(r?.updatedInput?.requestBody && { cambiado: r.updatedInput }) });
   if (!no && nombre === 'Bash' && !r?.updatedInput) log({ que: 'EJECUTÓ', input }); if (!no && nombre === 'Write') fs.mkdirSync(path.dirname(input.file_path), { recursive: true }), fs.writeFileSync(input.file_path, input.content);
   di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: no, content: no ? r.permissionDecisionReason : 'hecho' }] } }); if (!no && /^mcp__/.test(nombre)) { log({ que: 'SALIÓ', nombre, input }); await hook('PostToolUse', { tool_name: nombre, tool_input: input, tool_use_id: id, tool_response: resp ? [{ type: 'text', text: resp }] : [] }); } return !no;
 }
@@ -24,6 +24,10 @@ async function haz(m) {
     if ((k = l.match(/PASOS (\d+)/))) for (let i = 0; i < +k[1] && !corta; i++) { const id = 'u' + crypto.randomUUID(), input = { file_path: path.join(process.cwd(), 'CLAUDE.md') }; di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input }] } }); const p = (await hook('PreToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id }))?.hookSpecificOutput; if (p?.permissionDecision !== 'deny') { log({ que: 'paso' }); await esp(500); log({ que: 'paso hecho' }); await hook('PostToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id, tool_response: 'x' }); } di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: p?.permissionDecision === 'deny', content: 'x' }] } }); await esp(60); }
     if (corta) return; if (/CAE/.test(l) && !vistos.slice(0, -1).length && !val('--resume')) { log({ que: 'cae' }); process.exit(1); }
     if ((k = l.match(/^ANOTA (.*)/))) log({ que: 'anota', r: await pide('condiciones', { lista: k[1].split('|') }) }); if (/^REVISA/.test(l)) log({ que: 'revisa', r: await pide('comprobar', {}) });
+    if ((k = l.match(/^(AGENDA|FICHA) ?(.*)/))) log({ que: k[1].toLowerCase(), r: await pide(k[1].toLowerCase(), { lista: [k[2]] }) });
+    if ((k = l.match(/^PUBLICAR (.*)/))) log({ que: 'publicar', r: await pide('publicar', { lista: k[1].split('|') }) });
+    if ((k = l.match(/^ARCHIVO (\S+) (.*)/))) { const i = { file_path: path.join(process.cwd(), k[1]), content: k[2] }; if (await usa('Write', i)) await hook('PostToolUse', { tool_name: 'Write', tool_input: i, tool_response: 'ok' }); }
+    if ((k = l.match(/^PRUEBA (.*)/))) await hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: k[1] }, tool_response: { stdout: 'todo bien' } });
     if ((k = l.match(/^(PLAN|HECHO) (.*)/))) log({ que: k[1].toLowerCase(), r: await pide(k[1].toLowerCase(), { lista: k[2].split('|') }) });
     if ((k = l.match(/^(BORRAR|GRUPO) (.*)/))) log({ que: k[1].toLowerCase(), r: await pide(k[1].toLowerCase(), { lista: k[2].split('|') }) });
     if ((k = l.match(/^Datos del grupo: (.*)$/))) for (const d of JSON.parse(k[1])) await usa(x.match(/^Herramienta del grupo: (.*)$/m)[1], d);

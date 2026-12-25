@@ -43,6 +43,7 @@ function arregla(n, t) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const raiz = process.argv[2], casa = process.env.USERPROFILE, sinc = path.join(casa, '.claude', 'plugins', 'synced'), cerebro = process.argv[3] || path.join(casa, 'OneDrive', 'Escritorio', 'Cerebro Caceres.dev', 'Skills'); if (!raiz || !fs.existsSync(raiz)) throw Error('Falta la carpeta de ATLAS.');
   const cuenta = fs.readdirSync(sinc).map((x) => path.join(sinc, x)).find((x) => fs.existsSync(path.join(x, 'web-maestra-caceres'))), dest = path.join(raiz, '.claude', 'skills');
+  { const p = path.join(path.dirname(fileURLToPath(import.meta.url)), 'propias'); for (const n of fs.readdirSync(p)) { const d = path.join(dest, n); fs.mkdirSync(d, { recursive: true }); fs.cpSync(path.join(p, n), d, { recursive: true }); console.log('lista', n, 'propia de ATLAS'); } }
   for (const n of TODAS) {
     const d = path.join(dest, n), nuevo = d + '.nuevo'; fs.rmSync(nuevo, { recursive: true, force: true }); fs.mkdirSync(nuevo, { recursive: true });
     fs.writeFileSync(path.join(nuevo, 'SKILL.md'), arregla(n, fs.readFileSync(path.join(cuenta, n, 'skills', n, 'SKILL.md'), 'utf8')));
