@@ -813,7 +813,7 @@ const HOOKS = {
       return decidir('deny', `Esta orden pudo quedar guardada mientras la PC estaba desconectada: "${ses.confirmar.slice(0, 200)}". Repítesela a Lior, pregúntale si sigue vigente y termina el turno.`);
     const comando = e.tool_input?.command || '';
     const frase = PIDE_PERMISO[orden] && (orden !== 'condicion' || (mia && activa.estado !== 'borrador' && !activa.mensajes_pendientes.length)) && (orden === 'vigilante' || orden === 'aplicacion' ? !/(vigilante|aplicacion)( estado)?\s*$/.test(comando) : activa) ? `ATLAS quiere ${PIDE_PERMISO[orden](activa, comando)}.` : null;
-    const delicado = orden ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir, copias: true });
+    const delicado = orden || e.decide_la_app ? null : revisar(e, { cwd: e.cwd || RAIZ, temporal: e.scratchpad_dir, copias: true });
     // Justo antes de dejar pasar: guarda copia de lo que se va a reemplazar; si no se puede, pregunta
     const conCopia = (preguntar) => {
       if (orden || !(ESCRITURA.has(e.tool_name) || TERMINAL.has(e.tool_name))) return '';
@@ -972,9 +972,15 @@ HOOKS.StopFailure = (e, mia, activa) => {
   return '';
 };
 
+// Dentro de la aplicación, las acciones en las cuentas de Lior las decide su motor, con su orden y su firma. Esta segunda protección las frenaba
+// después de que Lior firmara. Solo se aparta si el motor reconoce la ficha de este Claude; si no contesta, todo sigue como antes.
+async function decideLaApp(e) {
+  const { ATLAS_PUERTO: p, ATLAS_FICHA: f } = process.env; if (!/^mcp__/.test(e.tool_name || '') || !/^\d+$/.test(p || '') || !f) return false;
+  try { const r = await fetch(`http://127.0.0.1:${p}/interno/vigila`, { method: 'POST', headers: { 'x-ficha': f, 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(3000) }); return r.ok && (await r.json()).si === true; } catch { return false; }
+}
 async function correrHook(nombre) {
   let d = ''; for await (const c of process.stdin) d += c;
-  const e = JSON.parse(d);
+  const e = JSON.parse(d); delete e.decide_la_app; if (nombre === 'PreToolUse' && await decideLaApp(e)) e.decide_la_app = true;
   exigir(HOOKS[nombre], `Hook desconocido: ${nombre}`);
   if (['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolBatch', 'Stop'].includes(nombre)) sincronizar(e.session_id, e.transcript_path, ['PreToolUse', 'Stop'].includes(nombre));
   const a = leerActiva();

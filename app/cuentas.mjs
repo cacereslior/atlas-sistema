@@ -101,6 +101,9 @@ export function siempreDe(c, i, cosa) {
   return null;
 }
 export const personas = correosEn;
+// Lo único que la comprobación final puede usar de cada cuenta: consultas que no cambian nada
+const CONSULTA = { gmail: ['search_threads', 'list_labels'], drive: ['search_files', 'list_recent_files', 'get_file_metadata', 'get_file_permissions'], docs: ['read_doc'], sheets: ['get_spreadsheet', 'get_values'], cal: ['list_events', 'get_event', 'search_events'], vercel: ['list_projects', 'get_project', 'list_deployments', 'get_deployment'], supabase: ['list_projects', 'list_tables', 'list_migrations'], canva: ['search-designs', 'list-folder-items'], figma: ['get_metadata'], eleven: ['agents_list', 'creative_list_flows'], cdocs: ['read'] };
+export const consultas = (ids) => CUENTAS.filter((c) => ids.includes(c.id)).flatMap((c) => c.servidores.flatMap((s) => (CONSULTA[c.id] || []).map((a) => `mcp__${s}__${a}`)));
 // GitHub se usa con su herramienta oficial, gh. Mirar es libre; lo demás tiene que estar en la orden, con el repositorio
 const GH_MIRA = /\bgh\s+(?:(?:repo|issue|pr|run|release|workflow|label|gist|project|ruleset|cache|org)\s+(?:list|view|status|diff|checks|watch)|search\s|status\b|browse\b|auth\s+status(?!.*show-token|.*\s-t\b)|--version|version\b|help\b)/g;
 export function deGithub(cmd) { // null si no toca GitHub; { mira } o { veto } o { que, repo }
