@@ -74,3 +74,13 @@ Sin ver de verdad: el iPhone real de Lior. En Safari, el bloqueo de llamadas dir
 - **Varios trabajos a la vez, 21:55.** `paralelo.mjs`, `paralelo-ver.mjs` y `ligero.mjs`.
 - **Entrada fluida, foto, preguntas y skills, versión 109a, 23:10.** `fluidez.mjs` mide la entrada con la tarjeta gráfica real: el vuelo pasa de 30 a 60 cuadros por segundo. `barra.mjs` cubre ver y recortar la foto. `preguntas.mjs` usa un Claude inventado y `preguntas-real.mjs` uno real: un pedido claro no pregunta y uno incompleto hace tres preguntas en una tarjeta. `escalas.mjs` pasó en 3100 combinaciones. Sin ver: el iPhone real y un juego completo con las skills nuevas.
 - **Ver la PC desde el iPhone, versión 0ce3, 25-dic 08:35.** `pc-vivo.mjs`, con mando simulado e imagen de prueba: sin sesión, sin Face ID, desde otra página u otra sesión no entra; se corta al salir, con el botón de la PC o si el teléfono calla; con internet lento baja la calidad; lo escrito no se guarda. Con la pantalla real: 1280×720 a 30 cuadros por segundo, primera imagen en 0,8 s. El mouse y el teclado reales respondieron. Falta probarlo en el iPhone de Lior, bloquear la PC de verdad y medir por datos móviles.
+
+## Bloques del 25 de diciembre, noche
+
+| Qué | Cómo se probó | Resultado |
+|---|---|---|
+| Plan, detener todo y revisión sola | `trabajo.mjs`, con un Claude de mentira | Bien |
+| Crear, GitHub, publicar y versiones | `crear.mjs`, con GitHub y Vercel de mentira: claves, datos, colegio, «no lo subas» y rutas de fuera | Bien |
+| Agenda, avisos y ficha | `colegio.mjs`, con datos inventados | Bien |
+| Aula+ con su sesión | Lectura en su Chrome, sin tocar nada | Se lee |
+| Publicación, Canva y Agenda reales | Sin probar | Falta verlo con Lior |
