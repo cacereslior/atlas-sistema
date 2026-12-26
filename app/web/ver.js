@@ -1,9 +1,9 @@
 'use strict';
 // Ver imágenes en el chat y abrir las páginas de un proyecto. Las páginas van en un marco aislado: sin red, sin sesión y sin nada de ATLAS.
-const IMG=/\.(png|jpe?g|gif|webp|avif|heic|svg)$/i,PAG=/\.html?$/i,LOCAL=/(!?)\[([^\]\n]*)\]\(\s*<?(?!https?:|data:|javascript:)([^<>\n]+?\.(?:png|jpe?g|gif|webp|avif|heic|svg|html?))>?\s*\)/i;
+const IMG=/\.(png|jpe?g|gif|webp|avif|heic|svg)$/i,PAG=/\.html?$/i,DOCU=/\.(pdf|docx|pptx)$/i,LOCAL=/(!?)\[([^\]\n]*)\]\(\s*<?(?!https?:|data:|javascript:)([^<>\n]+?\.(?:png|jpe?g|gif|webp|avif|heic|svg|html?|pdf|docx|pptx))>?\s*\)/i;
 let deN=null; // de qué mensaje es lo que se dibuja; vacío mientras Claude todavía escribe
 const nombreDe=(r)=>{let n=r.split(/[\\/]/).pop();try{n=decodeURIComponent(n)}catch{}return n};
-function conArchivos(t){const f=document.createDocumentFragment();let m;while((m=t.match(LOCAL))){const a=t.slice(0,m.index).replace(/[ \t]*\n$/,'');if(a.trim())f.append(linea(a));const n=m[2].trim()||nombreDe(m[3]);f.append(deN===null?h('span','gris',n):PAG.test(m[3])?tarjetaPag(m[3],n):IMG.test(m[3])&&m[1]?foto(m[3],n,deN):h('span','ver-l',n+' ',botonVer(m[3],{chat:chatAhora},n)));t=t.slice(m.index+m[0].length).replace(/^\n/,'')}if(t.trim())f.append(linea(t));return f}
+function conArchivos(t){const f=document.createDocumentFragment();let m;while((m=t.match(LOCAL))){const a=t.slice(0,m.index).replace(/[ \t]*\n$/,'');if(a.trim())f.append(linea(a));const n=m[2].trim()||nombreDe(m[3]);f.append(deN===null?h('span','gris',n):PAG.test(m[3])?tarjetaPag(m[3],n):DOCU.test(m[3])?tarjetaDoc(m[3],n):IMG.test(m[3])&&m[1]?foto(m[3],n,deN):h('span','ver-l',n+' ',botonVer(m[3],{chat:chatAhora},n)));t=t.slice(m.index+m[0].length).replace(/^\n/,'')}if(t.trim())f.append(linea(t));return f}
 
 // ---------- imágenes ----------
 const fotos=new Map();
@@ -19,8 +19,15 @@ $('v-area').onclick=(e)=>{if(e.target.tagName==='IMG')ampliar(e);else cierraViso
 
 // ---------- páginas ----------
 let pag=null;const hayPagina=()=>!!pag;
-const botonVer=(ruta,de,n)=>PAG.test(ruta)?boton('Abrir',()=>abrirPagina(ruta,de,n)):IMG.test(ruta)?boton('Ver',()=>verImagen(ruta,n||nombreDe(ruta),de)):null;
+const botonVer=(ruta,de,n)=>DOCU.test(ruta)?boton('Abrir',()=>abrirDoc({ruta,...de},n)):PAG.test(ruta)?boton('Abrir',()=>abrirPagina(ruta,de,n)):IMG.test(ruta)?boton('Ver',()=>verImagen(ruta,n||nombreDe(ruta),de)):null;
 const tarjetaPag=(ruta,n)=>h('div','t pagina',ico('abrir'),h('div','',h('b','',n),h('p','gris','Se abre aquí, sin internet')),boton('Abrir',()=>abrirPagina(ruta,{chat:chatAhora},n),'principal'));
+const tarjetaDoc=(ruta,n)=>h('div','t pagina',ico('archivo'),h('div','',h('b','',n),h('p','gris','Léelo aquí o guárdalo')),boton('Abrir',()=>abrirDoc({ruta,chat:chatAhora},n),'principal'));
+// Un documento, hoja por hoja. El archivo original se baja mientras lo lee, para que «Guardar» abra el menú del iPhone al primer toque
+async function abrirDoc(de,nombre){const r=await api('hojas',de),us=[],cu=h('div','hojas'),pon=(b)=>{const u=URL.createObjectURL(b);us.push(u);return u};let arch=null;const trae=bytes('doc',de).then((b)=>{arch=new File([b],r.nombre,{type:b.type})});trae.catch(()=>{});
+const g=boton('Guardar',async()=>{await trae;if(TEL&&navigator.canShare?.({files:[arch]})){try{await navigator.share({files:[arch]})}catch(e){if(e.name==='NotAllowedError')throw Error('Ya está listo. Toca otra vez.');if(e.name!=='AbortError')throw e}return}const a=h('a');a.href=pon(arch);a.download=r.nombre;a.click()},'principal');
+ventana(nombre||r.nombre,[cu,r.total>r.n&&h('p','gris',`Aquí salen las primeras ${r.n} de ${r.total} hojas. Guárdalo para verlo entero.`)],[bCancela('Cerrar'),g],{c:'ancha doc',sub:r.total===1?'1 hoja':`${r.total} hojas`});
+for(let i=1;i<=r.n&&cu.isConnected;i++){const m=h('img');m.alt=`Hoja ${i} de ${r.total}`;cu.append(m);try{m.src=pon(await bytes('hoja',{clave:r.clave,i}))}catch(e){m.replaceWith(h('p','mal',e.message));break}}
+const q=setInterval(()=>{if(cu.isConnected)return;clearInterval(q);us.forEach((u)=>URL.revokeObjectURL(u))},2000)}
 async function abrirPagina(ruta,de,nombre){await guardaPag();const r=await api('abrir',{ruta,...de}),f=h('iframe');f.setAttribute('sandbox','allow-scripts');f.setAttribute('allow','');f.referrerPolicy='no-referrer';f.title=nombre||r.nombre;f.src=r.url;pag={ruta,de,nombre:nombre||r.nombre,tocada:false,id:r.url.split('/').pop(),marco:f,cambios:{},n:0};$('j-tit').textContent=pag.nombre;$('j-area').replaceChildren(f);pregunta();$('juego').hidden=false;tapa(true);f.onload=()=>{f.classList.add('lista-p');f.focus()};if(r.faltan.length)avisar('A esta página le faltan piezas: '+r.faltan.join(', '))}
 // lo que la página quiere recordar llega por mensaje: solo texto, solo del marco abierto, y vuelve únicamente a esa misma página
 addEventListener('message',(e)=>{if(!pag||e.source!==pag.marco.contentWindow)return;const c=e.data?.atlasGuarda;if(!c||typeof c!=='object'||Array.isArray(c))return;let n=0;for(const[k,v]of Object.entries(c)){if(v!==null&&typeof v!=='string'||(n+=k.length+(v?.length||0))>65536)return;pag.cambios[k]=v}pag.t||=setTimeout(guardaPag,600)});

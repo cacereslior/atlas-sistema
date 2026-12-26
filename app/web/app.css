@@ -146,3 +146,6 @@ body{position:relative}.carp{display:flex;flex:none;color:var(--k)}.carp svg{str
 .llama{animation:llama 1.2s ease-out 2}@keyframes llama{0%,100%{box-shadow:0 0 0 0 transparent}35%{box-shadow:0 0 0 3px var(--azul,#6ea8fe)}}@media(prefers-reduced-motion:reduce){.llama{animation:none;outline:2px solid var(--azul,#6ea8fe)}}
 
 .para-todo{color:var(--mal)}.para-todo.segura{background:var(--mal);color:var(--fondo)}#cajon .para-todo{flex:none}.plan li.ya{color:var(--gris)}.plan li.va{font-weight:600}.plan .pt.bien{background:var(--bien)}.plan .pt.ojo{background:var(--ojo)}
+
+.hojas{display:grid;gap:10px}.hojas img{display:block;width:100%;height:auto;min-height:120px;background:#fff;border-radius:6px;-webkit-user-select:none;user-select:none}
+.vt.doc .vb{position:sticky;bottom:-17px;z-index:1;flex-flow:row nowrap;margin:16px -8px 0;padding:12px 8px calc(12px + env(safe-area-inset-bottom));background:var(--tarjeta);border-top:1px solid var(--borde)}.vt.doc .vb .principal{flex:1}

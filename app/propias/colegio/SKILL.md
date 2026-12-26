@@ -30,4 +30,4 @@ ATLAS la hace; la entrega siempre la hace Lior. Si pide «revisa mis tareas y ha
 3. Escribe como un estudiante de su curso: frases claras, sin palabras rebuscadas y sin frases de relleno.
 4. Hazla en Word (.docx) salvo que la consigna pida otra cosa. Portada con colegio, materia, tema, nombre, curso, docente y fecha, solo con datos que conozcas; títulos con estilos de Word, letra 12, márgenes normales, números de página y fuentes al final. Si es una presentación, usa la skill `canva-presentaciones`.
 5. Revísala dos veces: contra cada punto de la consigna, y mirando cada página convertida en imagen. Resuelve otra vez los ejercicios por un camino distinto.
-6. Entrega el archivo, un resumen corto para que Lior pueda explicarla y lo que él debe revisar o completar.
+6. Entrega el archivo con un enlace `[nombre](ruta completa)`, solo en su línea: así Lior lo lee y lo guarda en el iPhone. Añade un resumen corto para que pueda explicarla y lo que él debe revisar o completar.

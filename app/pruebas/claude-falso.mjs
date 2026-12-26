@@ -19,6 +19,7 @@ async function haz(m) {
   lee(m); let x = m.message.content; const luego = registro + '.luego'; if (/^LUEGO /m.test(x)) { fs.writeFileSync(luego, x.match(/^LUEGO (.*)$/m)[1]); x = x.replace(/^LUEGO .*$/m, ''); } if (/^Sí, adelante$/.test(x) && fs.existsSync(luego)) x += '\n' + fs.readFileSync(luego, 'utf8');
   x = x.replace(/^GUION (\w+)$/gm, (_, n) => fs.readFileSync(`${registro}.${n}`, 'utf8')); // lo que hace Claude, sin que esté en la orden
   for (const l of x.split('\n')) {
+    if (l === 'SINRED' && !fs.existsSync(registro + '.red')) { fs.writeFileSync(registro + '.red', ''); corta = 'red'; return; }
     if (l === 'CUOTA') di({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.95, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
     let k; if ((k = l.match(/TARDA (\d+)/))) { const fin = Date.now() + +k[1]; while (Date.now() < fin && !corta) { await esp(30); if (cola.length) { while (cola.length) lee(cola.shift()); await decide(); } } }
     if ((k = l.match(/PASOS (\d+)/))) for (let i = 0; i < +k[1] && !corta; i++) { const id = 'u' + crypto.randomUUID(), input = { file_path: path.join(process.cwd(), 'CLAUDE.md') }; di({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input }] } }); const p = (await hook('PreToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id }))?.hookSpecificOutput; if (p?.permissionDecision !== 'deny') { log({ que: 'paso' }); await esp(500); log({ que: 'paso hecho' }); await hook('PostToolUse', { tool_name: 'Read', tool_input: input, tool_use_id: id, tool_response: 'x' }); } di({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: p?.permissionDecision === 'deny', content: 'x' }] } }); await esp(60); }
@@ -42,12 +43,13 @@ async function haz(m) {
     if (l === 'BUSCACHROME' && !fs.existsSync(registro + '.busco')) { fs.writeFileSync(registro + '.busco', '1'); await hook('PostToolUse', { tool_name: 'ToolSearch', tool_input: { query: 'claude-in-chrome' }, tool_use_id: 'x', tool_response: 'No matching deferred tools found' }); await esp(3000); }
     if ((k = l.match(/RM (\S+)/))) await usa('Bash', { command: `rm "${k[1]}"` });
   }
+    if (/^MARCAR/m.test(x)) log({ que: 'marcar', r: await pide('marcar', { lista: ['0.1', '0.2', '0.3', '0.1', 'Aquí'] }), malo: await pide('marcar', { lista: ['9', '0', '1', '1'] }) });
   texto('Listo: ' + x.slice(0, 60));
 }
 const negado = (JSON.parse(val('--settings') || '{}').deniedMcpServers || []).some((x) => x.serverName === 'claude-in-chrome'); await hook('SessionStart'); const sinCr = registro + '.sinchrome', quedan = fs.existsSync(sinCr) ? +fs.readFileSync(sinCr, 'utf8') : -1; if (quedan > 0) fs.writeFileSync(sinCr, String(quedan - 1)); const init = () => di({ type: 'system', subtype: 'init', apiKeySource: 'none', model: 'falso', mcp_servers: quedan > 0 || negado ? [] : [{ name: 'claude-in-chrome', status: 'connected' }] }); log({ que: 'init', chrome: quedan <= 0 && !negado, negado }); init(); if (quedan > 0) await esp(400);
 async function mueve() {
   if (turno) return; turno = true;
-  while (cola.length) { corta = false; log({ que: 'turno' }); await haz(cola.shift()); if (!corta) { const r = await hook('Stop'); if (r?.decision === 'block') { log({ que: 'bloqueado', r: r.reason }); texto('LISTO'); await hook('Stop', { stop_hook_active: true }); } } log({ que: 'fin' }); di({ type: 'result', subtype: corta ? 'error_during_execution' : 'success', is_error: corta }); }
+  while (cola.length) { corta = false; log({ que: 'turno' }); await haz(cola.shift()); if (!corta) { const r = await hook('Stop'); if (r?.decision === 'block') { log({ que: 'bloqueado', r: r.reason }); texto('LISTO'); await hook('Stop', { stop_hook_active: true }); } } log({ que: 'fin' }); di({ type: 'result', subtype: corta === true ? 'error_during_execution' : 'success', is_error: !!corta, ...(corta === 'red' && { result: 'API Error: Unable to connect to API (ConnectionRefused)' }) }); }
   turno = false;
 }
 readline.createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); if (m.type === 'user') { cola.push(m); mueve(); } else if (m.type === 'control_request') { cola = []; corta = true; } }).on('close', () => process.exit(0));

@@ -17,7 +17,7 @@ export class Historial {
   }
   #aplicar(e) {
     const m = this.mensajes.get(e.id);
-    if (e.tipo === 'mensaje') this.mensajes.set(e.id, { id: e.id, num: e.num, texto: e.texto, adjuntos: e.adjuntos, trabajo: e.trabajo, estado: 'recibido', respuesta: !!e.respuesta, decision: e.respuesta ? 'responder' : e.parar ? 'parar' : e.seguir ? 'seguir' : e.primero ? 'orden' : null, automatico: !!e.automatico, oculto: !!e.oculto, n: e.n, hora: e.hora, espera: !!e.espera });
+    if (e.tipo === 'mensaje') this.mensajes.set(e.id, { id: e.id, num: e.num, texto: e.texto, adjuntos: e.adjuntos, trabajo: e.trabajo, estado: 'recibido', respuesta: !!e.respuesta, decision: e.respuesta ? 'responder' : e.parar ? 'parar' : e.seguir ? 'seguir' : e.primero ? 'orden' : null, automatico: !!e.automatico, oculto: !!e.oculto, ...(e.voz && { voz: true, raton: e.raton }), n: e.n, hora: e.hora, espera: !!e.espera });
     else if (e.tipo === 'entregado' && m) m.estado = 'entregado';
     else if (e.tipo === 'quitado' && m) m.estado = 'quitado';
     else if (e.tipo === 'leido' && m) m.estado = 'leido';

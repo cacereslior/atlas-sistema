@@ -30,10 +30,10 @@ class Oye : Capa {
     if (modo == 0) {
       if (!bien || x.Grammar == null || x.Grammar.Name != "llama" || x.Words.Count < 2) return; double c = (x.Words[0].Confidence + x.Words[1].Confidence) / 2; if (c < MINIMA || x.Words[1].Confidence < MINIMA - .05 || archivo == null && !Libre()) return;
       Di("despierta " + c.ToString("0.00", CultureInfo.InvariantCulture)); BeginInvoke((Action)(() => { Foto(); Muestra(1, "", 9); }));
-      if (x.Words.Count > 2 && x.Audio != null) Voz(x.Audio); else { modo = 1; libre.Enabled = true; llama.Enabled = false; }
-    } else if (modo == 1 && x.Audio != null && x.Audio.Duration.TotalMilliseconds > 350) Voz(x.Audio);
+      if (x.Words.Count > 2 && x.Audio != null) Voz(x.Audio, true); else { modo = 1; libre.Enabled = true; llama.Enabled = false; }
+    } else if (modo == 1 && x.Audio != null && x.Audio.Duration.TotalMilliseconds > 350) Voz(x.Audio, false);
   }
-  void Voz(RecognizedAudio a) { Espera(); using (var m = new MemoryStream()) { a.WriteToWaveStream(m); Di("voz " + Convert.ToBase64String(m.ToArray())); } BeginInvoke((Action)(() => Muestra(2, "", 45))); }
+  void Voz(RecognizedAudio a, bool seguido) { Espera(); using (var m = new MemoryStream()) { a.WriteToWaveStream(m); Di("voz " + (seguido ? "1 " : "0 ") + Convert.ToBase64String(m.ToArray())); } BeginInvoke((Action)(() => Muestra(2, "", 45))); }
   void Espera() { modo = 0; libre.Enabled = false; llama.Enabled = true; }
   void Foto() { try { foto = null; var s = Screen.PrimaryScreen.Bounds; raton = Cursor.Position; using (var b = new Bitmap(s.Width, s.Height)) using (var g = Graphics.FromImage(b)) using (var m = new MemoryStream()) { g.CopyFromScreen(s.Location, Point.Empty, s.Size); b.Save(m, ImageFormat.Jpeg); foto = m.ToArray(); } raton = new Point(raton.X - s.X, raton.Y - s.Y); } catch { } }
   // 1 escucha, 2 piensa, 3 trabaja, 4 dice algo
