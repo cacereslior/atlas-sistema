@@ -3,11 +3,18 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 const COLORES = 6, DIA = 864e5, DIAS = 30, ID = /^[0-9a-f-]{36}$/, bajo = (p) => path.resolve(p).toLowerCase(), dentro = (a, b) => a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
 const corto = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 export class Chats {
-  constructor(datos, raiz, vedadas = []) {
+  constructor(datos, raiz, vedadas = [], porTema = false) {
     this.notas = path.join(raiz, 'Cerebro', '02-Proyectos');
     this.datos = datos; this.raiz = raiz; this.f = path.join(datos, 'chats.json'); this.vedadas = [datos, path.join(os.homedir(), '.claude'), path.join(os.homedir(), 'AppData'), process.env.SystemRoot || 'C:/Windows', process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, ...vedadas].filter(Boolean).map((x) => bajo(rutaReal(path.resolve(x))));
     try { this.d = JSON.parse(fs.readFileSync(this.f, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; this.d = { proyectos: [], chats: [] }; }
-    this.abiertos = new Map(); this.general = this.#abre({ id: 'general', titulo: 'General' }, datos); for (const c of this.d.chats) if (!c.borrado) this.#abre(c);
+    if (porTema) this.#mudaGeneral(); this.abiertos = new Map(); this.general = this.#abre({ id: 'general', titulo: 'General' }, datos); for (const c of this.d.chats) if (!c.borrado) this.#abre(c);
+  }
+  // Cada tema tiene su chat. Lo que se habló en el General pasa entero a un chat normal, y el General queda como la hoja en blanco de «Chat nuevo»
+  #mudaGeneral() {
+    const f = path.join(this.datos, 'eventos.jsonl'); let l; try { l = fs.readFileSync(f, 'utf8'); } catch { return; } const m = l.split('\n').filter((x) => x.includes('"tipo":"mensaje"')); if (!m.length) return;
+    const c = { id: crypto.randomUUID(), titulo: 'General (anterior)', proyecto: null, fijado: false, creado: JSON.parse(m[0]).hora }, d = this.#carpetaDe(c); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(f, path.join(d, 'eventos.jsonl'));
+    const b = path.join(this.datos, 'biblioteca.json'); let y; try { y = JSON.parse(fs.readFileSync(b, 'utf8')); } catch {} if (y?.piezas?.some((x) => x.chat === 'general')) { for (const x of y.piezas) if (x.chat === 'general') x.chat = c.id; fs.writeFileSync(b + '.tmp', JSON.stringify(y)); fs.renameSync(b + '.tmp', b); }
+    this.d.chats.push(c); this.guarda(); fs.renameSync(f, path.join(this.datos, `eventos-general-${Date.now()}.jsonl`)); // la copia original se queda por si hace falta volver
   }
   #carpetaDe(c) { return path.join(this.datos, 'chats', c.id); }
   #abre(info, dir = this.#carpetaDe(info)) {
